@@ -211,7 +211,7 @@ function weatherRecommendations(data) {
   const rainy = days.filter((day) => !snowCodes.includes(day.code) && Number.isFinite(day.probability) && day.probability >= 60).sort((a, b) => b.probability - a.probability)[0];
   if (rainy) tips.push({ icon: "umbrella", text: rainy.name + " احتمال بارش بالاست؛ اگه بیرون می‌ری، چترت یادت نره." });
   const sunny = days.filter((day) => Number.isFinite(day.uv) && day.uv >= 3).sort((a, b) => b.uv - a.uv)[0];
-  if (sunny) tips.push({ text: sunny.name + " شاخص UV به " + formatNumber(sunny.uv, 1) + " می‌رسه؛ اگه حوالی ظهر بیرون می‌ری، ضدآفتاب و سایه رو یادت نره." });
+  if (sunny) tips.push({ text: sunny.name + " شاخص UV به " + formatNumber(sunny.uv, 1) + " می‌رسه؛ اگه حوالی ظهر بیرون می‌ری، ضدآفتاب رو یادت نره." });
   const snowy = days.filter((day) => snowCodes.includes(day.code)).sort((a, b) => (a.low ?? Infinity) - (b.low ?? Infinity))[0];
   if (snowy) tips.push({ text: snowy.name + " احتمال هوای برفی داریم؛ شال و کلاهت رو برای بیرون رفتن بردار." });
   else {
