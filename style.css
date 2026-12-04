@@ -643,6 +643,7 @@ body { transition: background 1.2s ease; }
 .weather-tip { display: flex; align-items: center; gap: 12px; color: #a99dbb; font-size: 12px; line-height: 2; }
 .weather-tip:not(.has-icon)::before { content: ""; width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; margin-inline: 18px 17px; background: #8aa8c3; }
 .tip-icon { display: block; flex-shrink: 0; width: 40px; height: 40px; }
+.tip-icon-winter { width: 64px; }
 :root[data-time="day"] .recommendations h3 { color: #47728f; }
 :root[data-time="day"] .weather-tip { color: #6487a1; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
