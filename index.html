@@ -1,21 +1,141 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fa" dir="rtl" data-weather="cosmic" data-time="day" data-effects="on" data-view="search">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>weather-app</title>
-    <link rel="stylesheet" href="./css/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090c20">
+  <meta name="description" content="هوای فعلی شهرها و پیش‌بینی هفت‌روزه با داده‌های اوپن‌متئو">
+  <title>هوای شهر من</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=8">
+  <script src="script.js?v=8" defer></script>
 </head>
 <body>
-
-    <div id="search">
-        <img src="./img/location.png" alt="location" id="location">
-        <input type="text" placeholder="Enter city name">
-        <button>search</button>
+  
+  <div id="atmosphere" class="atmosphere" aria-hidden="true">
+    <div class="nebula nebula-violet"></div>
+    <div class="nebula nebula-blue"></div>
+    <div class="sky-rays"></div>
+    <div class="sunlight"></div>
+    <div class="sky-cloud sky-cloud-one"></div>
+    <div class="sky-cloud sky-cloud-two"></div>
+    <div class="fog-bank"></div>
+    <div id="rain-layer" class="rain-layer"></div>
+    <div id="snow-layer" class="snow-layer"></div>
+    <div class="wind-layer">
+      <span class="wind-streak"></span><span class="wind-streak"></span>
+      <span class="wind-streak"></span><span class="wind-streak"></span>
+      <span class="wind-streak"></span><span class="wind-streak"></span>
+      <span class="wind-leaf"></span><span class="wind-leaf"></span>
+      <span class="wind-leaf"></span><span class="wind-leaf"></span>
     </div>
+  </div>
+  <div class="page-shell">
+    <header class="topbar">
+      <button id="reset-search" class="restart-button" type="button" title="پاک‌کردن شهرهای اخیر و جست‌وجوی شهر جدید" aria-label="شروع دوباره؛ پاک‌کردن شهرهای اخیر و جست‌وجوی شهر جدید">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg>
+        <span>شروع دوباره</span>
+      </button>
+      <div class="header-actions">
+        <button id="effects-toggle" class="effects-toggle" type="button" aria-pressed="true" aria-label="افکت‌های متحرک هوا">
+          <span class="effects-symbol" aria-hidden="true">✦</span>
+          <span id="effects-label" class="effects-label">افکت روشن</span>
+        </button>
+        <div class="unit-picker" role="group" aria-label="واحد دما">
+          <button type="button" class="unit-button is-selected" data-unit="celsius" aria-pressed="true" aria-label="سلسیوس"><bdi>°C</bdi></button>
+          <button type="button" class="unit-button" data-unit="fahrenheit" aria-pressed="false" aria-label="فارنهایت"><bdi>°F</bdi></button>
+        </div>
+      </div>
+    </header>
 
-    <div id="weather"></div>
-    <div id="forecast"></div>
-    <script src="./app.js"></script>
+    <main>
+      <section class="search-panel" aria-labelledby="page-title">
+        <h1 id="page-title" class="sr-only">جست‌وجوی شهر</h1>
+        <form id="search-form" class="search-form" novalidate aria-busy="false">
+          <label for="city-input">نام شهر</label>
+          <div class="search-row">
+            <span class="search-symbol" aria-hidden="true"></span>
+            <input id="city-input" name="city" type="search" placeholder="مثلاً تهران یا تبریز" autocomplete="off" enterkeyhint="search" aria-describedby="search-hint" maxlength="120">
+            <button id="search-button" class="search-button" type="submit" aria-label="جست‌وجوی شهر">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="search-button-text">جست‌وجوی شهر</span><span class="search-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <p id="search-hint" class="search-hint">نام شهر را به فارسی یا انگلیسی بنویس.</p>
+        </form>
+
+      </section>
+
+        <section id="recent-section" class="recent-section" aria-labelledby="recent-title" hidden>
+          <h2 id="recent-title">شهرهای اخیر</h2>
+          <div id="recent-cities" class="recent-cities"></div>
+        </section>
+
+      <div id="message" class="message message-info" role="status" aria-live="polite" aria-atomic="true">
+        <span class="message-dot" aria-hidden="true"></span>
+        <p id="message-text">برای شروع، نام یک شهر را جست‌وجو کن.</p>
+      </div>
+
+      <section id="city-results-section" class="city-results-section" aria-labelledby="results-title" hidden>
+        <div class="section-heading">
+          <h2 id="results-title" tabindex="-1">کدام شهر را می‌خواهی؟</h2>
+          <p>شهر مورد نظرت را از فهرست انتخاب کن.</p>
+        </div>
+        <ul id="city-results" class="city-results"></ul>
+      </section>
+
+      <section id="weather-section" class="weather-section" aria-labelledby="weather-city" hidden>
+        <div id="time-badge" class="time-badge" role="img" aria-label="زمان محلی شهر"></div>
+        <article id="weather-card" class="weather-card">
+          <div class="current-heading">
+            <div>
+              <p class="card-eyebrow"><span class="live-dot" aria-hidden="true"></span> هوای فعلی</p>
+              <h2 id="weather-city" tabindex="-1"></h2>
+              <p id="weather-location" class="weather-location"></p>
+            </div>
+            <span id="day-label" class="day-label"></span>
+          </div>
+          <div class="current-main">
+            <div class="current-temperature">
+              <span id="temperature-symbol" class="temperature-symbol" aria-hidden="true"></span><bdi id="current-temperature"></bdi>
+              <p>دمای احساسی <bdi id="apparent-temperature"></bdi></p>
+            </div>
+            <div class="current-condition">
+              <div class="weather-visual" aria-hidden="true"><span id="current-icon" class="current-icon"></span></div>
+              <p id="current-description"></p>
+            </div>
+          </div>
+          <dl class="weather-details">
+            <div><dt><span id="humidity-symbol" class="metric-symbol" aria-hidden="true"></span>رطوبت هوا</dt><dd id="current-humidity"></dd></div>
+            <div><dt><span id="wind-symbol" class="metric-symbol wind-symbol" aria-hidden="true"></span>سرعت باد</dt><dd><bdi id="current-wind"></bdi> <span>کیلومتر بر ساعت</span></dd></div>
+          </dl>
+          <p id="observation-time" class="observation-time"></p>
+        </article>
+        <p id="cache-info" class="cache-info"></p>
+      </section>
+
+      <section id="forecast-section" class="forecast-section" aria-labelledby="forecast-title" hidden>
+        <div class="section-heading forecast-heading">
+          <div><p class="eyebrow">روزهای پیش رو</p><h2 id="forecast-title">پیش‌بینی هفت‌روزه</h2></div>
+          <p id="forecast-location"></p>
+        </div>
+        <div id="forecast-cards" class="forecast-grid"></div>
+      </section>
+
+      <section id="weekly-insights" class="weekly-insights" aria-labelledby="summary-title" hidden>
+        <h2 id="summary-title">خلاصهٔ هفته</h2>
+        <div class="summary-strip">
+          <div class="summary-item"><span id="summary-temperature-icon" class="summary-symbol" aria-hidden="true"></span><span>میانگین دمای هفته</span><bdi id="weekly-temperature">—</bdi></div>
+          <div class="summary-item"><span class="summary-drop" aria-hidden="true"></span><span>میانگین رطوبت هفته</span><bdi id="weekly-humidity">—</bdi></div>
+        </div>
+        <div class="recommendations"><h3>چند یادآوری کوچولو برای روزهات</h3><ul id="weather-tips"></ul></div>
+      </section>
+
+      <noscript><p class="noscript-message">برای نمایش وضعیت هوا، جاوااسکریپت مرورگرت را فعال کن.</p></noscript>
+    </main>
+
+  </div>
 </body>
 </html>

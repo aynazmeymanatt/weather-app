@@ -1,0 +1,716 @@
+// API and settings
+"use strict";
+
+const SEARCH_URL = "https://geocoding-api.open-meteo.com/v1/search";
+const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const CACHE_PREFIX = "my-city-weather:v2:forecast:";
+const RECENT_KEY = "my-city-weather:v1:recent";
+const UNIT_KEY = "my-city-weather:v1:unit";
+const EFFECTS_KEY = "my-city-weather:v1:effects";
+const CACHE_LIFETIME = 30 * 60 * 1000;
+const REQUEST_TIMEOUT = 15000;
+
+const elements = {
+  sky: document.documentElement,
+  resetButton: document.getElementById("reset-search"),
+  timeBadge: document.getElementById("time-badge"),
+  insights: document.getElementById("weekly-insights"),
+  meanTemperature: document.getElementById("weekly-temperature"),
+  meanHumidity: document.getElementById("weekly-humidity"),
+  tips: document.getElementById("weather-tips"),
+  temperatureSymbol: document.getElementById("temperature-symbol"),
+  humiditySymbol: document.getElementById("humidity-symbol"),
+  windSymbol: document.getElementById("wind-symbol"),
+  rainLayer: document.getElementById("rain-layer"),
+  snowLayer: document.getElementById("snow-layer"),
+  effectsToggle: document.getElementById("effects-toggle"),
+  effectsLabel: document.getElementById("effects-label"),
+  form: document.getElementById("search-form"),
+  input: document.getElementById("city-input"),
+  searchButton: document.getElementById("search-button"),
+  searchButtonText: document.getElementById("search-button-text"),
+  message: document.getElementById("message"),
+  messageText: document.getElementById("message-text"),
+  recentSection: document.getElementById("recent-section"),
+  recentCities: document.getElementById("recent-cities"),
+  resultsSection: document.getElementById("city-results-section"),
+  results: document.getElementById("city-results"),
+  resultsTitle: document.getElementById("results-title"),
+  weatherSection: document.getElementById("weather-section"),
+  weatherCard: document.getElementById("weather-card"),
+  city: document.getElementById("weather-city"),
+  location: document.getElementById("weather-location"),
+  dayLabel: document.getElementById("day-label"),
+  temperature: document.getElementById("current-temperature"),
+  apparent: document.getElementById("apparent-temperature"),
+  humidity: document.getElementById("current-humidity"),
+  wind: document.getElementById("current-wind"),
+  icon: document.getElementById("current-icon"),
+  description: document.getElementById("current-description"),
+  observationTime: document.getElementById("observation-time"),
+  cacheInfo: document.getElementById("cache-info"),
+  forecastSection: document.getElementById("forecast-section"),
+  forecastCards: document.getElementById("forecast-cards"),
+  forecastLocation: document.getElementById("forecast-location"),
+  unitButtons: document.querySelectorAll("[data-unit]"),
+};
+
+const WEATHER_GROUPS = [
+  { codes: [0], description: "صاف", icon: "☀️" },
+  { codes: [1, 2], description: "کمی ابری", icon: "🌤️" },
+  { codes: [3], description: "ابری", icon: "☁️" },
+  { codes: [45, 48], description: "مه", icon: "🌫️" },
+  { codes: [51, 53, 55, 56, 57], description: "نم‌نم باران", icon: "🌦️" },
+  { codes: [61, 63, 65, 66, 67], description: "باران", icon: "🌧️" },
+  { codes: [71, 73, 75, 77], description: "برف", icon: "❄️" },
+  { codes: [80, 81, 82], description: "رگبار باران", icon: "🌧️" },
+  { codes: [85, 86], description: "رگبار برف", icon: "🌨️" },
+  { codes: [95, 96, 99], description: "رعد و برق", icon: "⛈️" },
+];
+
+// SVG assets (Meteocons, MIT)
+const SVG_ICONS = {"claudy": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"extreme__extreme\" clip-path=\"url(#extreme__clip0_1858_8294)\"><g id=\"extreme__Sky\"><g id=\"extreme__Clouds\"><g id=\"extreme__Secondary Cloud\"><path id=\"extreme__Cloud\" fill=\"url(#extreme__paint0_linear_1858_8294)\" stroke=\"#94a3b8\" stroke-miterlimit=\"10\" d=\"M83.84 48.693c2.404-3.735 7.375-5.164 11.478-3.516 4.043 1.624 6.496 6.012 5.392 10.26l-.17.653.675-.029c3.281-.137 6.285 2.404 6.285 5.713 0 3.202-2.831 5.726-6.011 5.726H74.977c-3.21 0-6.132-2.382-6.448-5.593-.315-3.2 2.088-6.066 5.235-6.636l.491-.09-.088-.49c-.394-2.198.645-4.442 2.518-5.664 1.925-1.256 4.492-1.32 6.483-.17l.413.237z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 -3;0 0;0 -3\"/></g><g id=\"extreme__Cloud_2\"><path id=\"extreme__Cloud_3\" fill=\"url(#extreme__paint1_linear_1858_8294)\" stroke=\"#64748b\" stroke-miterlimit=\"10\" d=\"M55.262 48.475c4.86-7.864 15.035-11.095 23.553-7.532 8.506 3.56 13.323 13.06 11.088 22.022l-.161.65.669-.03c7.01-.306 13.089 5.407 13.089 12.443 0 6.811-5.728 12.472-12.523 12.472H37.954c-6.826.002-12.751-5.33-13.395-12.14-.643-6.808 4.178-13.148 10.884-14.415l.483-.092-.084-.484c-.816-4.745 1.284-9.652 5.263-12.356 3.99-2.712 9.34-2.86 13.475-.373l.423.255z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 -3;0 0\"/></g></g></g></g><defs><linearGradient id=\"extreme__paint0_linear_1858_8294\" x1=\"88\" x2=\"88\" y1=\"44\" y2=\"68\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#b0bccd\"/><stop offset=\"1\" stop-color=\"#94a3b8\"/></linearGradient><linearGradient id=\"extreme__paint1_linear_1858_8294\" x1=\"64.001\" x2=\"64.001\" y1=\"39\" y2=\"89\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#7c8ca2\"/><stop offset=\"1\" stop-color=\"#64748b\"/></linearGradient><clipPath id=\"extreme__clip0_1858_8294\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "snow": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"snow__snow\" clip-path=\"url(#snow__clip0_1858_8860)\"><g id=\"snow__Sky\"><g id=\"snow__Clouds\"><g id=\"snow__Cloud\"><path id=\"snow__Cloud_2\" fill=\"url(#snow__paint0_linear_1858_8860)\" stroke=\"#e6effc\" stroke-miterlimit=\"10\" d=\"M55.262 48.475c4.86-7.864 15.035-11.095 23.553-7.532 8.506 3.56 13.323 13.06 11.088 22.022l-.161.65.669-.03c7.01-.306 13.089 5.407 13.089 12.443 0 6.811-5.728 12.472-12.523 12.472H37.954c-6.826.002-12.751-5.33-13.395-12.14-.643-6.808 4.178-13.148 10.884-14.415l.483-.092-.084-.484c-.816-4.745 1.284-9.652 5.263-12.356 3.99-2.712 9.34-2.86 13.475-.373l.423.255z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 -3;0 0\"/></g></g><g id=\"snow__Precipitation\"><g id=\"snow__Snowflakes\"><path id=\"snow__Snowflake 1\" fill=\"#86c3db\" d=\"m52.578 90.366-1.205-.689a2.9 2.9 0 0 0-.002-1.353l1.207-.69a.83.83 0 0 0 .309-1.141.85.85 0 0 0-1.153-.306l-1.206.69a2.9 2.9 0 0 0-1.184-.677v-1.38A.85.85 0 0 0 48.5 84a.843.843 0 0 0-.844.82v1.38a2.96 2.96 0 0 0-1.185.674l-1.205-.689a.848.848 0 0 0-1.259.616.83.83 0 0 0 .415.832l1.204.689c-.106.445-.105.909.003 1.353l-1.207.69a.83.83 0 0 0-.415.832.83.83 0 0 0 .62.7.85.85 0 0 0 .64-.084l1.205-.69c.334.318.74.55 1.184.675v1.382a.85.85 0 0 0 .844.82.843.843 0 0 0 .844-.82v-1.383c.441-.129.847-.36 1.184-.673l1.206.69a.847.847 0 0 0 1.259-.616.83.83 0 0 0-.415-.832m-4.712-.28a1.24 1.24 0 0 1-.622-1.25 1.25 1.25 0 0 1 .93-1.048 1.27 1.27 0 0 1 1.329.445 1.25 1.25 0 0 1 .093 1.393 1.28 1.28 0 0 1-1.73.46\"><animateTransform attributeName=\"transform\" begin=\"-0.8s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"-0.8s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path><path id=\"snow__Snowflake 2\" fill=\"#86c3db\" d=\"m67.578 90.366-1.204-.689a2.9 2.9 0 0 0-.003-1.353l1.207-.69a.83.83 0 0 0 .309-1.141.85.85 0 0 0-1.153-.306l-1.206.69a2.9 2.9 0 0 0-1.184-.677v-1.38A.85.85 0 0 0 63.5 84a.843.843 0 0 0-.844.82v1.38a2.96 2.96 0 0 0-1.185.674l-1.205-.689a.848.848 0 0 0-1.259.616.83.83 0 0 0 .415.832l1.204.689c-.106.445-.105.909.003 1.353l-1.207.69a.83.83 0 0 0-.415.832.83.83 0 0 0 .62.7.85.85 0 0 0 .64-.084l1.205-.69c.334.318.74.55 1.184.675v1.382a.85.85 0 0 0 .844.82.843.843 0 0 0 .844-.82v-1.383c.441-.129.847-.36 1.184-.673l1.206.69a.847.847 0 0 0 1.259-.616.83.83 0 0 0-.415-.832m-4.712-.28a1.24 1.24 0 0 1-.622-1.25 1.25 1.25 0 0 1 .93-1.048 1.27 1.27 0 0 1 1.329.445 1.25 1.25 0 0 1 .093 1.393 1.28 1.28 0 0 1-1.73.46\"><animateTransform attributeName=\"transform\" begin=\"-0.30000000000000004s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"-0.30000000000000004s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path><path id=\"snow__Snowflake 3\" fill=\"#86c3db\" d=\"m82.578 90.366-1.204-.689a2.9 2.9 0 0 0-.003-1.353l1.207-.69a.83.83 0 0 0 .309-1.141.85.85 0 0 0-1.153-.306l-1.206.69a2.9 2.9 0 0 0-1.184-.677v-1.38A.85.85 0 0 0 78.5 84a.843.843 0 0 0-.844.82v1.38a2.96 2.96 0 0 0-1.185.674l-1.205-.689a.848.848 0 0 0-1.259.616.83.83 0 0 0 .415.832l1.204.689c-.106.445-.105.909.003 1.353l-1.207.69a.83.83 0 0 0-.415.832.83.83 0 0 0 .62.7.85.85 0 0 0 .64-.084l1.205-.69c.334.318.74.55 1.184.675v1.382a.85.85 0 0 0 .844.82.843.843 0 0 0 .844-.82v-1.383c.441-.129.847-.36 1.184-.673l1.206.69a.847.847 0 0 0 1.259-.616.83.83 0 0 0-.415-.832m-4.712-.28a1.24 1.24 0 0 1-.622-1.25 1.25 1.25 0 0 1 .93-1.048 1.27 1.27 0 0 1 1.329.445 1.25 1.25 0 0 1 .093 1.393 1.28 1.28 0 0 1-1.73.46\"><animateTransform attributeName=\"transform\" begin=\"-0.8s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"-0.8s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path></g></g></g><defs><linearGradient id=\"snow__paint0_linear_1858_8860\" x1=\"64.001\" x2=\"64.001\" y1=\"39\" y2=\"89\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f3f7fe\"/><stop offset=\"1\" stop-color=\"#e6effc\"/></linearGradient><clipPath id=\"snow__clip0_1858_8860\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "wind-beaufort-12": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"wind-beaufort-12__wind-beaufort-12\"><g id=\"wind-beaufort-12__Wind\"><path id=\"wind-beaufort-12__Wind Line 1\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M87.79 40.135c6.186-6.788 17.21-1.73 17.21 7.311C105 53.275 100.522 58 95 58H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"0s\" dur=\"3s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path><path id=\"wind-beaufort-12__Wind Line 1_2\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M60.128 87.868C66.42 94.518 78 89.872 78 80.556 78 74.726 73.35 70 67.615 70H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"-2.8s\" dur=\"3s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path></g><path id=\"wind-beaufort-12__12\" fill=\"#202939\" d=\"M97.334 91h-3.366v-8.01H90.8v-2.25h.54q1.386 0 2.196-.594.756-.558.99-1.818l.036-.144h2.772zm13.128 0H100.31q0-1.71.738-2.862.738-1.116 2.7-2.466l1.98-1.404q.756-.522 1.062-.99.324-.468.324-1.062 0-.774-.468-1.206-.468-.45-1.278-.45-1.836 0-1.836 2.142v.27h-3.042v-.396q0-2.214 1.296-3.456t3.672-1.242q2.268 0 3.6 1.098 1.35 1.116 1.35 3.042 0 1.242-.648 2.232-.63.99-2.034 1.89l-2.214 1.404q-.63.414-.684.702h5.634z\"/></g></svg>", "rain": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"rain__rain\" clip-path=\"url(#rain__clip0_1858_8370)\"><g id=\"rain__Sky\"><g id=\"rain__Clouds\"><g id=\"rain__Cloud\"><path id=\"rain__Cloud_2\" fill=\"url(#rain__paint0_linear_1858_8370)\" stroke=\"#e6effc\" stroke-miterlimit=\"10\" d=\"M55.262 48.475c4.86-7.864 15.035-11.095 23.553-7.532 8.506 3.56 13.323 13.06 11.088 22.022l-.161.65.669-.03c7.01-.306 13.089 5.407 13.089 12.443 0 6.811-5.728 12.472-12.523 12.472H37.954c-6.826.002-12.751-5.33-13.395-12.14-.643-6.808 4.178-13.148 10.884-14.415l.483-.092-.084-.484c-.816-4.745 1.284-9.652 5.263-12.356 3.99-2.712 9.34-2.86 13.475-.373l.423.255z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 -3;0 0\"/></g></g><g id=\"rain__Precipitation\"><g id=\"rain__Raindrops\"><path id=\"rain__Raindrop 1\" stroke=\"#0a5ad4\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M52 83v12\"><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"0s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path><path id=\"rain__Raindrop 2\" stroke=\"#0a5ad4\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M64 83v12\"><animateTransform attributeName=\"transform\" begin=\"-0.6s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"-0.6s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path><path id=\"rain__Raindrop 3\" stroke=\"#0a5ad4\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M76 83v12\"><animateTransform attributeName=\"transform\" begin=\"-0.19999999999999996s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"-0.19999999999999996s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path></g></g></g><defs><linearGradient id=\"rain__paint0_linear_1858_8370\" x1=\"64.001\" x2=\"64.001\" y1=\"39\" y2=\"89\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f3f7fe\"/><stop offset=\"1\" stop-color=\"#e6effc\"/></linearGradient><clipPath id=\"rain__clip0_1858_8370\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "wind-beaufort-4": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"wind-beaufort-4__wind-beaufort-4\"><g id=\"wind-beaufort-4__Wind\"><path id=\"wind-beaufort-4__Wind Line 1\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M87.79 40.135c6.186-6.788 17.21-1.73 17.21 7.311C105 53.275 100.522 58 95 58H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"0s\" dur=\"5s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path><path id=\"wind-beaufort-4__Wind Line 1_2\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M60.128 87.868C66.42 94.518 78 89.872 78 80.556 78 74.726 73.35 70 67.615 70H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"-4.8s\" dur=\"5s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path></g><path id=\"wind-beaufort-4__4\" fill=\"#202939\" d=\"M105.118 78.166v7.578l1.872-.036v2.538l-1.89-.054v2.826h-3.132v-2.826l-5.922.054V85.33l5.796-7.164zm-6.534 7.578h3.384v-4.068h-.054z\"/></g></svg>", "wind-alert": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"wind-alert__wind-alert\"><g id=\"wind-alert__Alert\"><path id=\"wind-alert__Exclamation\" fill=\"url(#wind-alert__paint0_linear_1868_4374)\" stroke=\"#202939\" d=\"M98.835 70.75c.962-1.667 3.368-1.667 4.33 0l12.124 21c.962 1.667-.24 3.75-2.165 3.75H88.876c-1.865 0-3.052-1.955-2.249-3.593l.084-.157z\"/><path id=\"wind-alert__ExclamationMark\" fill=\"#fff\" d=\"M101.758 86.59h-1.494l-.846-5.022v-3.384h3.168v3.384zm.846 4.41H99.4v-3.006h3.204z\"/><animate attributeName=\"opacity\" begin=\"0s\" dur=\"1s\" keyTimes=\"0;0.294;0.5;0.794;1\" repeatCount=\"indefinite\" values=\"1;1;0;0;1\"/></g><g id=\"wind-alert__Wind\"><path id=\"wind-alert__Wind Line 1\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M87.79 40.135c6.186-6.788 17.21-1.73 17.21 7.311C105 53.275 100.522 58 95 58H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path><path id=\"wind-alert__Wind Line 1_2\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M60.128 87.868C66.42 94.518 78 89.872 78 80.556 78 74.726 73.35 70 67.615 70H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"-5.8s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path></g></g><defs><linearGradient id=\"wind-alert__paint0_linear_1868_4374\" x1=\"101\" x2=\"101\" y1=\"69\" y2=\"96\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#364d6e\"/><stop offset=\"1\" stop-color=\"#202939\"/></linearGradient></defs></svg>", "sun-day": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"clear-day__clear-day\"><g id=\"clear-day__Sun\"><circle id=\"clear-day__Core\" cx=\"64\" cy=\"64\" r=\"19.5\" fill=\"url(#clear-day__paint0_linear_1802_5186)\" stroke=\"#f8af18\"/><g id=\"clear-day__Rays\"><path fill=\"#f8af18\" d=\"M61 19a3 3 0 1 1 6 0v14a3 3 0 0 1-6 0zM93.699 30.059A3 3 0 1 1 97.94 34.3l-9.9 9.9a3 3 0 1 1-4.242-4.243zM109 61a3 3 0 1 1 0 6H95a3 3 0 1 1 0-6zM97.941 93.699a3 3 0 1 1-4.243 4.242l-9.899-9.9a3 3 0 1 1 4.243-4.242zM61 95a3 3 0 1 1 6 0v14a3 3 0 1 1-6 0zM39.958 83.799a3 3 0 1 1 4.243 4.243l-9.9 9.9a3 3 0 1 1-4.242-4.243zM33 61a3 3 0 1 1 0 6H19a3 3 0 0 1 0-6zM44.201 39.958a3 3 0 1 1-4.243 4.243l-9.9-9.9a3 3 0 1 1 4.243-4.242z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 64.0 64.0;360 64.0 64.0\"/></g></g></g><defs><linearGradient id=\"clear-day__paint0_linear_1802_5186\" x1=\"64\" x2=\"64\" y1=\"44\" y2=\"84\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fbbf24\"/><stop offset=\"1\" stop-color=\"#f8af18\"/></linearGradient></defs></svg>", "claud-sun-day": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"mostly-clear-day__mostly-clear-day\" clip-path=\"url(#mostly-clear-day__clip0_1858_8340)\"><g id=\"mostly-clear-day__Sky\"><g id=\"mostly-clear-day__Sun\"><circle id=\"mostly-clear-day__Core\" cx=\"50\" cy=\"62\" r=\"12.5\" fill=\"url(#mostly-clear-day__paint0_linear_1858_8340)\" stroke=\"#f8af18\"/><g id=\"mostly-clear-day__Rays\"><path fill=\"#f8af18\" d=\"M48 32a2 2 0 1 1 4 0v9.333a2 2 0 1 1-4 0zM69.799 39.373a2 2 0 1 1 2.828 2.828l-6.6 6.6a2 2 0 0 1-2.828-2.829zM80 60a2 2 0 1 1 0 4h-9.333a2 2 0 1 1 0-4zM72.627 81.799a2 2 0 1 1-2.828 2.828l-6.6-6.6a2 2 0 0 1 2.829-2.828zM48 82.667a2 2 0 1 1 4 0V92a2 2 0 1 1-4 0zM33.972 75.2a2 2 0 0 1 2.829 2.828l-6.6 6.6a2 2 0 1 1-2.828-2.829zM29.333 60a2 2 0 1 1 0 4H20a2 2 0 1 1 0-4zM36.8 45.972a2 2 0 0 1-2.828 2.829l-6.6-6.6a2 2 0 1 1 2.829-2.828z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 50.0 62.0;360 50.0 62.0\"/></g></g><g id=\"mostly-clear-day__Clouds\"><g id=\"mostly-clear-day__Cloud\"><path id=\"mostly-clear-day__Cloud_2\" fill=\"url(#mostly-clear-day__paint1_linear_1858_8340)\" stroke=\"#e6effc\" stroke-miterlimit=\"10\" d=\"M58.014 59.889c3.322-5.529 10.351-7.921 16.294-5.364 5.984 2.575 9.206 9.392 7.678 15.698l-.156.647.665-.03c4.915-.22 9.005 3.93 9.005 8.82 0 4.737-3.855 8.839-8.617 8.839-12.371-.011-24.747.001-37.116.001-4.784.001-8.79-3.869-9.226-8.612-.437-4.752 2.796-9.317 7.5-10.23l.477-.094-.08-.48c-.558-3.337.853-6.826 3.625-8.764 2.735-1.911 6.422-2.019 9.26-.263l.43.265z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 -3;0 0\"/></g></g></g><defs><linearGradient id=\"mostly-clear-day__paint0_linear_1858_8340\" x1=\"50\" x2=\"50\" y1=\"49\" y2=\"75\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fbbf24\"/><stop offset=\"1\" stop-color=\"#f8af18\"/></linearGradient><linearGradient id=\"mostly-clear-day__paint1_linear_1858_8340\" x1=\"64.001\" x2=\"64.001\" y1=\"53\" y2=\"89\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f3f7fe\"/><stop offset=\"1\" stop-color=\"#e6effc\"/></linearGradient><clipPath id=\"mostly-clear-day__clip0_1858_8340\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "rain-sun-day": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"mostly-clear-day-rain__mostly-clear-day-rain\" clip-path=\"url(#mostly-clear-day-rain__clip0_1858_8388)\"><g id=\"mostly-clear-day-rain__Sky\"><g id=\"mostly-clear-day-rain__Sun\"><circle id=\"mostly-clear-day-rain__Core\" cx=\"50\" cy=\"62\" r=\"12.5\" fill=\"url(#mostly-clear-day-rain__paint0_linear_1858_8388)\" stroke=\"#f8af18\"/><g id=\"mostly-clear-day-rain__Rays\"><path fill=\"#f8af18\" d=\"M48 32a2 2 0 1 1 4 0v9.333a2 2 0 1 1-4 0zM69.799 39.373a2 2 0 1 1 2.828 2.828l-6.6 6.6a2 2 0 0 1-2.828-2.829zM80 60a2 2 0 1 1 0 4h-9.333a2 2 0 1 1 0-4zM72.627 81.799a2 2 0 1 1-2.828 2.828l-6.6-6.6a2 2 0 0 1 2.829-2.828zM48 82.667a2 2 0 1 1 4 0V92a2 2 0 1 1-4 0zM33.972 75.2a2 2 0 0 1 2.829 2.828l-6.6 6.6a2 2 0 1 1-2.828-2.829zM29.333 60a2 2 0 1 1 0 4H20a2 2 0 1 1 0-4zM36.8 45.972a2 2 0 0 1-2.828 2.829l-6.6-6.6a2 2 0 1 1 2.829-2.828z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 50.0 62.0;360 50.0 62.0\"/></g></g><g id=\"mostly-clear-day-rain__Clouds\"><g id=\"mostly-clear-day-rain__Cloud\"><path id=\"mostly-clear-day-rain__Cloud_2\" fill=\"url(#mostly-clear-day-rain__paint1_linear_1858_8388)\" stroke=\"#e6effc\" stroke-miterlimit=\"10\" d=\"M58.014 59.889c3.322-5.529 10.351-7.921 16.294-5.364 5.984 2.575 9.206 9.392 7.678 15.698l-.156.647.665-.03c4.915-.22 9.005 3.93 9.005 8.82 0 4.737-3.855 8.839-8.617 8.839-12.371-.011-24.747.001-37.116.001-4.784.001-8.79-3.869-9.226-8.612-.437-4.752 2.796-9.317 7.5-10.23l.477-.094-.08-.48c-.558-3.337.853-6.826 3.625-8.764 2.735-1.911 6.422-2.019 9.26-.263l.43.265z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 -3;0 0\"/></g></g><g id=\"mostly-clear-day-rain__Precipitation\"><g id=\"mostly-clear-day-rain__Raindrops\"><path id=\"mostly-clear-day-rain__Raindrop 1\" stroke=\"#0a5ad4\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M52 83v12\"><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"0s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path><path id=\"mostly-clear-day-rain__Raindrop 2\" stroke=\"#0a5ad4\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M64 83v12\"><animateTransform attributeName=\"transform\" begin=\"-0.6s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"-0.6s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path><path id=\"mostly-clear-day-rain__Raindrop 3\" stroke=\"#0a5ad4\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M76 83v12\"><animateTransform attributeName=\"transform\" begin=\"-0.19999999999999996s\" calcMode=\"spline\" dur=\"1s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 20\"/><animate attributeName=\"opacity\" begin=\"-0.19999999999999996s\" dur=\"1s\" keyTimes=\"0;0.15;0.85;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path></g></g></g><defs><linearGradient id=\"mostly-clear-day-rain__paint0_linear_1858_8388\" x1=\"50\" x2=\"50\" y1=\"49\" y2=\"75\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fbbf24\"/><stop offset=\"1\" stop-color=\"#f8af18\"/></linearGradient><linearGradient id=\"mostly-clear-day-rain__paint1_linear_1858_8388\" x1=\"64.001\" x2=\"64.001\" y1=\"53\" y2=\"89\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f3f7fe\"/><stop offset=\"1\" stop-color=\"#e6effc\"/></linearGradient><clipPath id=\"mostly-clear-day-rain__clip0_1858_8388\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "rainbow-clear": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"rainbow-clear__rainbow-clear\" clip-path=\"url(#rainbow-clear__clip0_1941_12435)\"><g id=\"rainbow-clear__Sun\"><circle id=\"rainbow-clear__Core\" cx=\"36\" cy=\"54\" r=\"8.5\" fill=\"url(#rainbow-clear__paint0_linear_1941_12435)\" stroke=\"#f8af18\"/><g id=\"rainbow-clear__Rays\"><path fill=\"#f8af18\" d=\"M34.688 34.313a1.312 1.312 0 1 1 2.624 0v6.124a1.312 1.312 0 1 1-2.624 0zM48.993 39.15a1.312 1.312 0 1 1 1.856 1.857l-4.33 4.33a1.312 1.312 0 1 1-1.857-1.855zM55.688 52.688a1.312 1.312 0 1 1 0 2.624h-6.126a1.312 1.312 0 1 1 0-2.624zM50.85 66.993a1.312 1.312 0 1 1-1.857 1.856l-4.33-4.33a1.312 1.312 0 1 1 1.855-1.857zM34.688 67.563a1.312 1.312 0 1 1 2.624 0v6.124a1.312 1.312 0 1 1-2.624 0zM25.482 62.662a1.312 1.312 0 1 1 1.856 1.856l-4.331 4.331a1.312 1.312 0 1 1-1.856-1.856zM22.438 52.688a1.312 1.312 0 1 1 0 2.624h-6.125a1.312 1.312 0 1 1 0-2.624zM27.338 43.482a1.312 1.312 0 1 1-1.856 1.856l-4.331-4.331a1.312 1.312 0 1 1 1.856-1.856z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 36.0 54.0;360 36.0 54.0\"/></g></g><g id=\"rainbow-clear__Rainbow\"><path id=\"rainbow-clear__Purple\" fill=\"#009bd1\" fill-rule=\"evenodd\" d=\"M64 66c9.205 0 16 6.795 16 16h4c0-11.046-8.954-20-20-20s-20 8.954-20 20h4c0-9.205 6.795-16 16-16\" clip-rule=\"evenodd\"/><path id=\"rainbow-clear__Blue\" fill=\"#6dc72f\" fill-rule=\"evenodd\" d=\"M64 62c11.046 0 20 8.954 20 20h4c0-13.255-10.745-24-24-24S40 68.745 40 82h4c0-11.046 8.954-20 20-20\" clip-rule=\"evenodd\"/><path id=\"rainbow-clear__Green\" fill=\"#ead300\" fill-rule=\"evenodd\" d=\"M64 58c13.255 0 24 10.745 24 24h4c0-15.464-12.536-28-28-28S36 66.536 36 82h4c0-13.255 10.745-24 24-24\" clip-rule=\"evenodd\"/><path id=\"rainbow-clear__Yellow\" fill=\"#ffb32a\" fill-rule=\"evenodd\" d=\"M64 54c15.464 0 28 12.536 28 28h4c0-17.673-14.327-32-32-32S32 64.327 32 82h4c0-15.464 12.536-28 28-28\" clip-rule=\"evenodd\"/><path id=\"rainbow-clear__Red\" fill=\"#ff1b02\" fill-rule=\"evenodd\" d=\"M64 50c17.673 0 32 14.327 32 32h4c0-19.882-16.118-36-36-36S28 62.118 28 82h4c0-17.673 14.327-32 32-32\" clip-rule=\"evenodd\"/></g><g id=\"rainbow-clear__Cloud\"><path id=\"rainbow-clear__Cloud_2\" fill=\"url(#rainbow-clear__paint1_linear_1941_12435)\" stroke=\"#e6effc\" stroke-miterlimit=\"10\" d=\"M85.84 64.693c2.404-3.735 7.375-5.164 11.478-3.516 4.043 1.624 6.496 6.012 5.392 10.26l-.17.653.675-.029c3.281-.137 6.285 2.404 6.285 5.713 0 3.202-2.831 5.726-6.011 5.726H76.977c-3.21 0-6.132-2.382-6.448-5.593-.315-3.2 2.088-6.066 5.235-6.636l.491-.09-.088-.49c-.394-2.198.645-4.442 2.518-5.664 1.925-1.256 4.492-1.32 6.483-.17l.413.237z\"/></g></g><defs><linearGradient id=\"rainbow-clear__paint0_linear_1941_12435\" x1=\"36\" x2=\"36\" y1=\"45\" y2=\"63\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fbbf24\"/><stop offset=\"1\" stop-color=\"#f8af18\"/></linearGradient><linearGradient id=\"rainbow-clear__paint1_linear_1941_12435\" x1=\"90\" x2=\"90\" y1=\"60\" y2=\"84\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f3f7fe\"/><stop offset=\"1\" stop-color=\"#e6effc\"/></linearGradient><clipPath id=\"rainbow-clear__clip0_1941_12435\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "thunderstorms": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"thunderstorms__thunderstorms\" clip-path=\"url(#thunderstorms__clip0_1858_9911)\"><g id=\"thunderstorms__Sky\"><g id=\"thunderstorms__Clouds\"><g id=\"thunderstorms__Cloud\"><path id=\"thunderstorms__Cloud_2\" fill=\"url(#thunderstorms__paint0_linear_1858_9911)\" stroke=\"#e6effc\" stroke-miterlimit=\"10\" d=\"M55.263 48.475c4.86-7.864 15.035-11.095 23.552-7.532 8.507 3.56 13.323 13.06 11.088 22.022l-.161.65.669-.03c7.01-.306 13.089 5.407 13.089 12.443 0 6.811-5.728 12.472-12.523 12.472H37.954c-6.826.002-12.751-5.33-13.395-12.14-.643-6.808 4.178-13.148 10.884-14.415l.483-.092-.084-.484c-.816-4.745 1.284-9.652 5.263-12.356 3.99-2.712 9.341-2.86 13.475-.373l.423.255z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 -3;0 0\"/></g></g><g id=\"thunderstorms__Lightning\"><path id=\"thunderstorms__Lightning Bolt\" fill=\"url(#thunderstorms__paint1_linear_1858_9911)\" stroke=\"#f6a823\" stroke-miterlimit=\"10\" d=\"m71.173 68.5-7.616 14.541-.384.731h11.829l-18.05 24.12 3.537-16.88.127-.603h-7.912L60.355 68.5z\"><animate attributeName=\"opacity\" begin=\"0s\" dur=\"2s\" keyTimes=\"0;0.25;0.33;0.42;0.5;0.57;0.63;0.67;1\" repeatCount=\"indefinite\" values=\"1;1;0;1;0;1;0;1;1\"/></path></g></g><defs><linearGradient id=\"thunderstorms__paint0_linear_1858_9911\" x1=\"64.001\" x2=\"64.001\" y1=\"39\" y2=\"89\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f3f7fe\"/><stop offset=\"1\" stop-color=\"#e6effc\"/></linearGradient><linearGradient id=\"thunderstorms__paint1_linear_1858_9911\" x1=\"64.528\" x2=\"84.414\" y1=\"66.038\" y2=\"77.457\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f7b23b\"/><stop offset=\"1\" stop-color=\"#f6a823\"/></linearGradient><clipPath id=\"thunderstorms__clip0_1858_9911\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "umbrella-wind": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"umbrella-wind__umbrella-wind\" clip-path=\"url(#umbrella-wind__clip0_1843_12125)\"><g id=\"umbrella-wind__Umbrella\"><path id=\"umbrella-wind__Umbrella Stick\" stroke=\"#71717a\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"3\" d=\"M38.148 77.125c-1.824 1.823-2.881 4.81-.665 7.028 2.217 2.216 5.205 1.159 7.028-.664l42.116-42.116\"/><g id=\"umbrella-wind__Umbrella Top\"><path id=\"umbrella-wind__Vector\" fill=\"url(#umbrella-wind__paint0_linear_1843_12125)\" stroke=\"#f1f5f9\" d=\"M86.25 42.294a44.427 44.427 0 0 1 .029 9.93c-.664 5.863-2.772 12.662-8.451 16.875-.187-.075-.375-.147-.55-.215a7 7 0 0 1-.749-.329c-.451-.238-.77-.518-.932-.941-2.805-7.329-7.975-12.441-15.21-15.21-.424-.163-.705-.482-.943-.934a7 7 0 0 1-.327-.75c-.068-.175-.14-.364-.215-.55 4.214-5.678 11.012-7.787 16.875-8.45a44.4 44.4 0 0 1 9.929.03q.287.037.48.063.028.194.063.481Z\"/><path id=\"umbrella-wind__Vector_2\" fill=\"url(#umbrella-wind__paint1_linear_1843_12125)\" stroke=\"#dc2626\" d=\"M85.206 40.691a45.413 45.413 0 0 0-9.54.036c-5.82.658-12.75 2.73-17.223 8.396-2.864-6.183-7.158-10.854-13.637-13.443-1.038-.415-1.205-1.67-.407-2.261 10.467-7.765 27.83-4.934 40.807 7.272Zm2.102 2.103c12.207 12.976 15.038 30.34 7.273 40.808-.591.796-1.846.63-2.26-.408C89.752 76.77 84.99 72.42 78.87 69.561c5.67-4.473 7.744-11.403 8.402-17.224.343-3.033.306-5.791.183-7.79a43 43 0 0 0-.147-1.753Z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"rotate\" values=\"-6 66.0 58.8;6 66.0 58.8;-6 66.0 58.8\"/></g><g id=\"umbrella-wind__Wind\"><path id=\"umbrella-wind__Wind Line 1\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"3\" d=\"M44.351 47.844c2.75-2.91 7.649-.742 7.649 3.133 0 2.498-1.99 4.523-4.444 4.523H16\"><animate attributeName=\"stroke-dashoffset\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path><path id=\"umbrella-wind__Wind Line 1_2\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"3\" d=\"M32.057 69.158c2.796 2.85 7.943.858 7.943-3.134 0-2.498-2.066-4.524-4.615-4.524H16\"><animate attributeName=\"stroke-dashoffset\" begin=\"-5.8s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path></g></g><defs><linearGradient id=\"umbrella-wind__paint0_linear_1843_12125\" x1=\"86.683\" x2=\"67.591\" y1=\"41.428\" y2=\"60.52\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fff\"/><stop offset=\"1\" stop-color=\"#f1f5f9\"/></linearGradient><linearGradient id=\"umbrella-wind__paint1_linear_1843_12125\" x1=\"86.627\" x2=\"67.535\" y1=\"41.373\" y2=\"60.464\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#ef4444\"/><stop offset=\"1\" stop-color=\"#dc2626\"/></linearGradient><clipPath id=\"umbrella-wind__clip0_1843_12125\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "wind": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"wind__wind\"><g id=\"wind__Wind\"><path id=\"wind__Wind Line 1\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M87.79 40.135c6.186-6.788 17.21-1.73 17.21 7.311C105 53.275 100.522 58 95 58H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path><path id=\"wind__Wind Line 1_2\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"4\" d=\"M60.128 87.868C66.42 94.518 78 89.872 78 80.556 78 74.726 73.35 70 67.615 70H24\"><animate attributeName=\"stroke-dashoffset\" begin=\"-5.8s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path></g></g></svg>", "umbrella-wind-alt": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"umbrella-wind-alt__umbrella-wind-alt\" clip-path=\"url(#umbrella-wind-alt__clip0_1843_12131)\"><g id=\"umbrella-wind-alt__Umbrella\" clip-path=\"url(#umbrella-wind-alt__clip1_1843_12131)\"><path id=\"umbrella-wind-alt__Umbrella Stick\" stroke=\"#71717a\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"3\" d=\"M38.148 77.125c-1.824 1.823-2.881 4.81-.665 7.028 2.217 2.216 5.205 1.159 7.029-.664l42.115-42.116\"/><g id=\"umbrella-wind-alt__Umbrella Top\"><path id=\"umbrella-wind-alt__Vector\" fill=\"url(#umbrella-wind-alt__paint0_linear_1843_12131)\" stroke=\"#f1f5f9\" d=\"M71.992 56.55a44.427 44.427 0 0 0 9.93.03c5.863-.663 12.66-2.77 16.872-8.447q-.281-.653-.546-1.319a1.63 1.63 0 0 0-.936-.916c-7.329-2.805-12.44-7.975-15.21-15.21a1.63 1.63 0 0 0-.916-.936 51 51 0 0 1-1.322-.545c-5.675 4.213-7.782 11.01-8.445 16.872a44.4 44.4 0 0 0 .03 9.929q.036.286.063.48.194.027.48.062Z\"/><path id=\"umbrella-wind-alt__Vector_2\" fill=\"url(#umbrella-wind-alt__paint1_linear_1843_12131)\" stroke=\"#dc2626\" d=\"M70.39 55.507a45.424 45.424 0 0 1 .036-9.54c.657-5.82 2.73-12.748 8.394-17.222-5.63-2.58-10.534-6.298-13.027-12.598l-.415-1.04c-.414-1.037-1.67-1.204-2.26-.407-7.765 10.468-4.934 27.831 7.271 40.807Zm2.102 2.103c12.976 12.206 30.34 15.038 40.808 7.272.797-.59.63-1.846-.407-2.26l-1.04-.415-.006-.002c-6.204-2.569-9.969-7.364-12.589-13.032-4.474 5.668-11.402 7.743-17.223 8.4a45.4 45.4 0 0 1-7.789.183 42 42 0 0 1-1.754-.146Z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"rotate\" values=\"-6 75.4 49.4;6 75.4 49.4;-6 75.4 49.4\"/></g><g id=\"umbrella-wind-alt__Wind\"><path id=\"umbrella-wind-alt__Wind Line 1\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"3\" d=\"M44.351 47.844c2.75-2.91 7.649-.742 7.649 3.133 0 2.498-1.99 4.523-4.444 4.523H16\"><animate attributeName=\"stroke-dashoffset\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path><path id=\"umbrella-wind-alt__Wind Line 1_2\" stroke=\"#e2e8f0\" stroke-dasharray=\"50\" stroke-linecap=\"round\" stroke-miterlimit=\"10\" stroke-width=\"3\" d=\"M32.057 69.158c2.796 2.85 7.943.858 7.943-3.134 0-2.498-2.066-4.524-4.615-4.524H16\"><animate attributeName=\"stroke-dashoffset\" begin=\"-5.8s\" dur=\"6s\" repeatCount=\"indefinite\" values=\"0;1000\"/></path></g></g><defs><linearGradient id=\"umbrella-wind-alt__paint0_linear_1843_12131\" x1=\"71.127\" x2=\"90.219\" y1=\"56.985\" y2=\"37.893\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fff\"/><stop offset=\"1\" stop-color=\"#f1f5f9\"/></linearGradient><linearGradient id=\"umbrella-wind-alt__paint1_linear_1843_12131\" x1=\"71.071\" x2=\"90.163\" y1=\"56.929\" y2=\"37.837\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#ef4444\"/><stop offset=\"1\" stop-color=\"#dc2626\"/></linearGradient><clipPath id=\"umbrella-wind-alt__clip0_1843_12131\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath><clipPath id=\"umbrella-wind-alt__clip1_1843_12131\"><rect width=\"128\" height=\"128\" fill=\"#fff\" transform=\"rotate(45 64 64)\"/></clipPath></defs></svg>", "moon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" fill=\"none\"><path d=\"M91 81a36 36 0 0 1-44-44 36 36 0 1 0 44 44Z\" fill=\"#c9d8f6\" stroke=\"#a4bce2\" stroke-width=\"2\"/><circle cx=\"86\" cy=\"38\" r=\"3\" fill=\"#f2dc98\"/></svg>", "cloud-night": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"mostly-clear-day__mostly-clear-day\" clip-path=\"url(#mostly-clear-day__clip0_1858_8340)\"><g id=\"mostly-clear-day__Sky\"><g><path d=\"M61 68a22 22 0 0 1-26-26 22 22 0 1 0 26 26Z\" fill=\"#c9d8f6\" /></g><g id=\"mostly-clear-day__Clouds\"><g id=\"mostly-clear-day__Cloud\"><path id=\"mostly-clear-day__Cloud_2\" fill=\"url(#mostly-clear-day__paint1_linear_1858_8340)\" stroke=\"#e6effc\" stroke-miterlimit=\"10\" d=\"M58.014 59.889c3.322-5.529 10.351-7.921 16.294-5.364 5.984 2.575 9.206 9.392 7.678 15.698l-.156.647.665-.03c4.915-.22 9.005 3.93 9.005 8.82 0 4.737-3.855 8.839-8.617 8.839-12.371-.011-24.747.001-37.116.001-4.784.001-8.79-3.869-9.226-8.612-.437-4.752 2.796-9.317 7.5-10.23l.477-.094-.08-.48c-.558-3.337.853-6.826 3.625-8.764 2.735-1.911 6.422-2.019 9.26-.263l.43.265z\" /></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;0 -3;0 0\" /></g></g></g><defs><linearGradient id=\"mostly-clear-day__paint0_linear_1858_8340\" x1=\"50\" x2=\"50\" y1=\"49\" y2=\"75\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fbbf24\" /><stop offset=\"1\" stop-color=\"#f8af18\" /></linearGradient><linearGradient id=\"mostly-clear-day__paint1_linear_1858_8340\" x1=\"64.001\" x2=\"64.001\" y1=\"53\" y2=\"89\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#f3f7fe\" /><stop offset=\"1\" stop-color=\"#e6effc\" /></linearGradient><clipPath id=\"mostly-clear-day__clip0_1858_8340\"><rect width=\"128\" height=\"128\" fill=\"#fff\" /></clipPath></defs></svg>", "unknown": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\"><circle cx=\"64\" cy=\"64\" r=\"34\" fill=\"#a8bfd8\" opacity=\".4\"/><text x=\"64\" y=\"81\" text-anchor=\"middle\" font-size=\"50\" fill=\"currentColor\">?</text></svg>", "fog": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" fill=\"none\" stroke=\"#9db2c9\" stroke-width=\"6\" stroke-linecap=\"round\"><path d=\"M27 47h73M17 64h70M35 81h77\"/></svg>", "thermometer": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\"><path d=\"M12 19V7a4 4 0 0 1 8 0v12a7 7 0 1 1-8 0Z\" fill=\"#fff\" fill-opacity=\".35\" stroke=\"currentColor\" stroke-width=\"1.7\"/><path d=\"M16 11v12\" stroke=\"#f59f80\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"16\" cy=\"24\" r=\"3.5\" fill=\"#f59f80\"/></svg>", "droplet": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\"><path d=\"M16 3C13 8 7 14 7 20a9 9 0 0 0 18 0c0-6-6-12-9-17Z\" fill=\"#7ac7ef\" fill-opacity=\".35\" stroke=\"currentColor\" stroke-width=\"1.7\"/><path d=\"M11 21a5 5 0 0 0 4 4\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/></svg>", "time-morning": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"time-morning__time-morning\" clip-path=\"url(#time-morning__clip0_2045_38805)\"><g id=\"time-morning__Time\" clip-path=\"url(#time-morning__clip1_2045_38805)\"><path id=\"time-morning__Label\" fill=\"#202939\" d=\"M56.193 94.636q1.938 0 3.128 1.139 1.207 1.155 1.207 3.06 0 1.989-1.36 3.247-1.36 1.24-3.57 1.241-2.227 0-3.638-1.36-1.683-1.598-1.683-4.879 0-3.094 1.343-4.777 1.36-1.7 3.927-1.7 1.785 0 2.958.816 1.19.8 1.598 2.278l-2.941.17q-.374-.969-1.632-.969-1.054 0-1.598.714-.527.698-.646 2.295 1.02-1.275 2.907-1.275m-2.244 5.576q.612.663 1.564.663t1.462-.578q.51-.595.51-1.411 0-.867-.561-1.411t-1.445-.544-1.428.544q-.544.527-.595 1.445.05.764.493 1.292m12.971-.765h-4.845v-2.346h4.845zm10.12-7.412q1.7 1.598 1.7 4.862 0 3.094-1.36 4.794-1.342 1.683-3.927 1.683-1.785 0-2.975-.799-1.173-.816-1.564-2.278l2.924-.187q.374.969 1.632.969 1.037 0 1.58-.697.563-.714.68-2.295-1.053 1.258-2.923 1.258-1.92 0-3.111-1.139-1.207-1.156-1.207-3.043 0-1.989 1.36-3.247 1.343-1.24 3.553-1.241 2.227 0 3.638 1.36m-3.52 5.032q.885 0 1.429-.544t.595-1.462q-.05-.781-.493-1.275-.578-.663-1.564-.663-.934 0-1.462.561-.51.544-.51 1.411 0 .884.544 1.428.56.544 1.462.544\"/><g id=\"time-morning__Horizon\"><path id=\"time-morning__Horizon_2\" stroke=\"#202939\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M37 83h54\"/></g><g id=\"time-morning__Mask group\"><mask id=\"time-morning__mask0_2045_38805\" width=\"96\" height=\"45\" x=\"16\" y=\"32\" maskUnits=\"userSpaceOnUse\" style=\"mask-type:alpha\"><rect id=\"time-morning__Mask\" width=\"96\" height=\"45\" x=\"16\" y=\"32\" fill=\"#000\"/></mask><g mask=\"url(#time-morning__mask0_2045_38805)\"><g id=\"time-morning__Sun\"><circle id=\"time-morning__Core\" cx=\"55\" cy=\"85\" r=\"11.5\" stroke=\"#f8af18\" stroke-width=\"3\"/><path id=\"time-morning__Rays\" fill=\"#f8af18\" fill-rule=\"evenodd\" d=\"M55 53c.736 0 1.333.597 1.333 1.333v8a1.333 1.333 0 1 1-2.666 0v-8c0-.736.597-1.333 1.333-1.333m-22.627 9.373c.52-.521 1.364-.521 1.885 0l5.657 5.656a1.333 1.333 0 1 1-1.886 1.886l-5.656-5.657a1.333 1.333 0 0 1 0-1.885m45.254 0c.521.52.521 1.364 0 1.885l-5.656 5.657a1.333 1.333 0 0 1-1.886-1.886l5.657-5.656c.52-.521 1.365-.521 1.885 0M23 85c0-.736.597-1.333 1.333-1.333h8a1.333 1.333 0 1 1 0 2.666h-8A1.333 1.333 0 0 1 23 85m53.333 0c0-.736.597-1.333 1.334-1.333h8a1.333 1.333 0 0 1 0 2.666h-8A1.333 1.333 0 0 1 76.333 85m-36.418 15.085c.52.521.52 1.365 0 1.886l-5.657 5.656a1.333 1.333 0 1 1-1.885-1.885l5.656-5.657c.521-.52 1.365-.52 1.886 0m30.17 0c.52-.52 1.365-.52 1.886 0l5.656 5.657a1.333 1.333 0 1 1-1.885 1.885l-5.657-5.656a1.334 1.334 0 0 1 0-1.886M55 106.333c.736 0 1.333.597 1.333 1.334v8a1.333 1.333 0 0 1-2.666 0v-8c0-.737.597-1.334 1.333-1.334\" clip-rule=\"evenodd\"><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 55.0 85.0;360 55.0 85.0\"/></path></g></g></g></g></g><defs><clipPath id=\"time-morning__clip0_2045_38805\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath><clipPath id=\"time-morning__clip1_2045_38805\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "time-late-morning": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"time-late-morning__time-late-morning\" clip-path=\"url(#time-late-morning__clip0_1837_4699)\"><g id=\"time-late-morning__Time\" clip-path=\"url(#time-late-morning__clip1_1837_4699)\"><path id=\"time-late-morning__Label\" fill=\"#202939\" d=\"M54.686 92.035q1.7 1.598 1.7 4.862 0 3.094-1.36 4.794-1.343 1.683-3.927 1.683-1.785 0-2.975-.799-1.173-.816-1.564-2.278l2.924-.187q.374.969 1.632.969 1.037 0 1.58-.697.563-.714.68-2.295-1.053 1.258-2.923 1.258-1.92 0-3.111-1.139-1.207-1.156-1.207-3.043 0-1.989 1.36-3.247 1.343-1.24 3.553-1.241 2.227 0 3.638 1.36m-3.52 5.032q.885 0 1.429-.544t.595-1.462q-.05-.781-.493-1.275-.578-.663-1.564-.663-.934 0-1.462.561-.51.544-.51 1.411 0 .884.544 1.428.56.544 1.462.544m11.612 2.38h-4.845v-2.346h4.845zM70.144 103h-3.18v-7.565h-2.991V93.31h.51q1.31 0 2.074-.561.713-.527.935-1.717l.034-.136h2.618zm12.398 0h-9.588q0-1.615.697-2.703.698-1.054 2.55-2.329l1.87-1.326q.714-.493 1.003-.935a1.72 1.72 0 0 0 .306-1.003q0-.73-.442-1.139-.442-.425-1.207-.425-1.734 0-1.734 2.023v.255h-2.873v-.374q0-2.091 1.224-3.264t3.468-1.173q2.142 0 3.4 1.037 1.275 1.054 1.275 2.873 0 1.173-.612 2.108-.595.935-1.921 1.785l-2.091 1.326q-.595.39-.646.663h5.321z\"/><g id=\"time-late-morning__Horizon\"><path id=\"time-late-morning__Horizon_2\" stroke=\"#202939\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M37 83h54\"/></g><g id=\"time-late-morning__Mask group\"><mask id=\"time-late-morning__mask0_1837_4699\" width=\"96\" height=\"45\" x=\"16\" y=\"32\" maskUnits=\"userSpaceOnUse\" style=\"mask-type:alpha\"><rect id=\"time-late-morning__Mask\" width=\"96\" height=\"45\" x=\"16\" y=\"32\" fill=\"#000\"/></mask><g mask=\"url(#time-late-morning__mask0_1837_4699)\"><g id=\"time-late-morning__Sun\"><circle id=\"time-late-morning__Core\" cx=\"64\" cy=\"77\" r=\"12.5\" fill=\"url(#time-late-morning__paint0_linear_1837_4699)\" stroke=\"#f8af18\"/><g id=\"time-late-morning__Rays\"><path fill=\"#f8af18\" d=\"M62 47a2 2 0 1 1 4 0v9.333a2 2 0 1 1-4 0zM83.799 54.373a2 2 0 1 1 2.828 2.828l-6.6 6.6a2 2 0 0 1-2.828-2.829zM94 75a2 2 0 1 1 0 4h-9.333a2 2 0 1 1 0-4zM86.627 96.799a2 2 0 1 1-2.828 2.828l-6.6-6.6a2 2 0 0 1 2.829-2.828zM62 97.667a2 2 0 1 1 4 0V107a2 2 0 1 1-4 0zM47.972 90.2a2 2 0 0 1 2.829 2.828l-6.6 6.6a2 2 0 0 1-2.828-2.829zM43.333 75a2 2 0 1 1 0 4H34a2 2 0 1 1 0-4zM50.8 60.972a2 2 0 0 1-2.828 2.829l-6.6-6.6a2 2 0 1 1 2.829-2.828z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 64.0 77.0;360 64.0 77.0\"/></g></g></g></g></g></g><defs><clipPath id=\"time-late-morning__clip0_1837_4699\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath><clipPath id=\"time-late-morning__clip1_1837_4699\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath><linearGradient id=\"time-late-morning__paint0_linear_1837_4699\" x1=\"64\" x2=\"64\" y1=\"64\" y2=\"90\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fbbf24\"/><stop offset=\"1\" stop-color=\"#f8af18\"/></linearGradient></defs></svg>", "time-late-afternoon": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"time-late-afternoon__time-late-afternoon\" clip-path=\"url(#time-late-afternoon__clip0_1837_4715)\"><g id=\"time-late-afternoon__Time\"><path id=\"time-late-afternoon__Label\" fill=\"#202939\" d=\"M47.79 103h-3.18v-7.565H41.62V93.31h.51q1.31 0 2.074-.561.714-.527.935-1.717l.034-.136h2.618zm7.57.306q-2.074 0-3.4-.952-1.309-.953-1.547-2.703l3.026-.238q.153.68.646 1.054.51.357 1.258.357.918 0 1.445-.51.544-.526.544-1.377 0-.833-.544-1.343-.527-.527-1.445-.527-1.02 0-1.683.731l-2.856-.255 1.105-6.647h7.616v2.533h-5.321l-.391 2.074.051.034q.952-.697 2.448-.697 1.836 0 2.941 1.088 1.122 1.088 1.122 2.941 0 2.04-1.343 3.23-1.36 1.207-3.672 1.207m11.56-3.859h-4.845v-2.346h4.845zM74.286 103h-3.18v-7.565h-2.991V93.31h.51q1.31 0 2.074-.561.714-.527.935-1.717l.034-.136h2.618zm12.79-3.57q0 1.802-1.395 2.839t-3.79 1.037q-2.382 0-3.775-1.037-1.395-1.037-1.394-2.839 0-1.122.612-1.87.63-.765 1.751-1.037v-.051a2.68 2.68 0 0 1-1.326-.969 2.77 2.77 0 0 1-.476-1.598q0-1.547 1.207-2.414 1.225-.884 3.4-.884 2.193 0 3.417.884 1.224.867 1.224 2.414 0 .918-.493 1.615-.476.68-1.309.952v.051q1.122.289 1.734 1.037t.612 1.87m-5.169-3.757q.884 0 1.377-.391.51-.39.51-1.088 0-.68-.493-1.037-.493-.374-1.394-.374-1.904 0-1.904 1.411 0 .697.493 1.088.51.39 1.411.391m0 5.355q1.003 0 1.581-.442.578-.459.578-1.258t-.578-1.241q-.56-.459-1.58-.459-1.038 0-1.616.459-.578.442-.578 1.241t.578 1.258q.595.442 1.615.442\"/><g id=\"time-late-afternoon__Sun\"><circle id=\"time-late-afternoon__Core\" cx=\"64\" cy=\"56\" r=\"12.5\" fill=\"url(#time-late-afternoon__paint0_linear_1837_4715)\" stroke=\"#f8af18\"/><g id=\"time-late-afternoon__Rays\"><path fill=\"#f8af18\" d=\"M62 26a2 2 0 1 1 4 0v9.333a2 2 0 1 1-4 0zM83.799 33.373a2 2 0 1 1 2.828 2.828l-6.6 6.6a2 2 0 0 1-2.828-2.829zM94 54a2 2 0 1 1 0 4h-9.333a2 2 0 1 1 0-4zM86.627 75.799a2 2 0 1 1-2.828 2.828l-6.6-6.6a2 2 0 0 1 2.829-2.828zM62 76.667a2 2 0 1 1 4 0V86a2 2 0 1 1-4 0zM47.972 69.2a2 2 0 0 1 2.829 2.828l-6.6 6.6a2 2 0 1 1-2.828-2.829zM43.333 54a2 2 0 1 1 0 4H34a2 2 0 1 1 0-4zM50.8 39.972a2 2 0 0 1-2.828 2.829l-6.6-6.6a2 2 0 1 1 2.829-2.828z\"/><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 64.0 56.0;360 64.0 56.0\"/></g></g></g></g><defs><linearGradient id=\"time-late-afternoon__paint0_linear_1837_4715\" x1=\"64\" x2=\"64\" y1=\"43\" y2=\"69\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fbbf24\"/><stop offset=\"1\" stop-color=\"#f8af18\"/></linearGradient><clipPath id=\"time-late-afternoon__clip0_1837_4715\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "time-evening": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"time-evening__time-evening\" clip-path=\"url(#time-evening__clip0_2045_38807)\"><g id=\"time-evening__Time\" clip-path=\"url(#time-evening__clip1_2045_38807)\"><path id=\"time-evening__Label\" fill=\"#202939\" d=\"M47.79 103h-3.18v-7.565H41.62V93.31h.51q1.31 0 2.074-.561.714-.527.935-1.717l.034-.136h2.618zm12.789-3.57q0 1.802-1.394 2.839-1.395 1.037-3.791 1.037-2.38 0-3.774-1.037t-1.394-2.839q0-1.122.612-1.87.63-.765 1.751-1.037v-.051a2.68 2.68 0 0 1-1.326-.969 2.77 2.77 0 0 1-.476-1.598q0-1.547 1.207-2.414 1.224-.884 3.4-.884 2.193 0 3.417.884 1.224.867 1.224 2.414 0 .918-.493 1.615-.476.68-1.309.952v.051q1.122.289 1.734 1.037t.612 1.87m-5.168-3.757q.884 0 1.377-.391.51-.39.51-1.088 0-.68-.493-1.037-.493-.374-1.394-.374-1.904 0-1.904 1.411 0 .697.493 1.088.51.39 1.411.391m0 5.355q1.004 0 1.581-.442.578-.459.578-1.258t-.578-1.241q-.561-.459-1.581-.459-1.037 0-1.615.459-.578.442-.578 1.241t.578 1.258q.595.442 1.615.442m11.51-1.581h-4.846v-2.346h4.845zM78.4 103h-9.588q0-1.615.697-2.703.698-1.054 2.55-2.329l1.87-1.326q.714-.493 1.003-.935a1.72 1.72 0 0 0 .306-1.003q0-.73-.442-1.139-.442-.425-1.207-.425-1.734 0-1.734 2.023v.255h-2.873v-.374q0-2.091 1.224-3.264t3.468-1.173q2.142 0 3.4 1.037 1.275 1.054 1.275 2.873 0 1.173-.612 2.108-.595.935-1.921 1.785l-2.091 1.326q-.595.39-.646.663h5.32zm7.922 0h-3.179v-7.565h-2.992V93.31h.51q1.31 0 2.074-.561.714-.527.935-1.717l.034-.136h2.618z\"/><g id=\"time-evening__Horizon\"><path id=\"time-evening__Horizon_2\" stroke=\"#202939\" stroke-linecap=\"round\" stroke-width=\"4\" d=\"M37 83h54\"/></g><g id=\"time-evening__Mask group\"><mask id=\"time-evening__mask0_2045_38807\" width=\"96\" height=\"45\" x=\"16\" y=\"32\" maskUnits=\"userSpaceOnUse\" style=\"mask-type:alpha\"><rect id=\"time-evening__Mask\" width=\"96\" height=\"45\" x=\"16\" y=\"32\" fill=\"#000\"/></mask><g mask=\"url(#time-evening__mask0_2045_38807)\"><g id=\"time-evening__Sun\"><circle id=\"time-evening__Core\" cx=\"73\" cy=\"85\" r=\"11.5\" stroke=\"#f8af18\" stroke-width=\"3\"/><path id=\"time-evening__Rays\" fill=\"#f8af18\" fill-rule=\"evenodd\" d=\"M73 53c.736 0 1.333.597 1.333 1.333v8a1.333 1.333 0 1 1-2.666 0v-8c0-.736.597-1.333 1.333-1.333m-22.627 9.373c.52-.521 1.364-.521 1.885 0l5.657 5.656a1.333 1.333 0 1 1-1.886 1.886l-5.656-5.657a1.333 1.333 0 0 1 0-1.885m45.254 0c.521.52.521 1.364 0 1.885l-5.656 5.657a1.333 1.333 0 0 1-1.886-1.886l5.657-5.656c.52-.521 1.365-.521 1.885 0M41 85c0-.736.597-1.333 1.333-1.333h8a1.333 1.333 0 1 1 0 2.666h-8A1.333 1.333 0 0 1 41 85m53.333 0c0-.736.597-1.333 1.334-1.333h8a1.333 1.333 0 0 1 0 2.666h-8A1.333 1.333 0 0 1 94.333 85m-36.418 15.085c.52.521.52 1.365 0 1.886l-5.657 5.656a1.333 1.333 0 1 1-1.885-1.885l5.656-5.657c.521-.52 1.365-.52 1.886 0m30.17 0c.52-.52 1.365-.52 1.886 0l5.656 5.657a1.333 1.333 0 1 1-1.885 1.885l-5.657-5.656a1.334 1.334 0 0 1 0-1.886M73 106.333c.736 0 1.333.597 1.333 1.334v8a1.333 1.333 0 0 1-2.666 0v-8c0-.737.597-1.334 1.333-1.334\" clip-rule=\"evenodd\"><animateTransform attributeName=\"transform\" begin=\"0s\" dur=\"6s\" repeatCount=\"indefinite\" type=\"rotate\" values=\"0 73.0 85.0;360 73.0 85.0\"/></path></g></g></g></g></g><defs><clipPath id=\"time-evening__clip0_2045_38807\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath><clipPath id=\"time-evening__clip1_2045_38807\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "time-late-evening": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"time-late-evening__time-late-evening\" clip-path=\"url(#time-late-evening__clip0_1837_4739)\"><g id=\"time-late-evening__Time\"><path id=\"time-late-evening__Label\" fill=\"#202939\" d=\"M50.028 103H40.44q0-1.615.697-2.703.698-1.054 2.55-2.329l1.87-1.326q.714-.493 1.003-.935a1.72 1.72 0 0 0 .306-1.003q0-.73-.442-1.139-.442-.425-1.207-.425-1.734 0-1.734 2.023v.255H40.61v-.374q0-2.091 1.224-3.264t3.468-1.173q2.142 0 3.4 1.037 1.275 1.054 1.275 2.873 0 1.173-.612 2.108-.595.935-1.921 1.785l-2.091 1.326q-.595.39-.646.663h5.32zm7.922 0h-3.179v-7.565h-2.992V93.31h.51q1.31 0 2.074-.561.714-.527.935-1.717l.034-.136h2.618zm7.094-3.553H60.2v-2.346h4.845zM76.524 103h-9.588q0-1.615.697-2.703.697-1.054 2.55-2.329l1.87-1.326q.714-.493 1.003-.935a1.72 1.72 0 0 0 .306-1.003q0-.73-.442-1.139-.442-.425-1.207-.425-1.734 0-1.734 2.023v.255h-2.873v-.374q0-2.091 1.224-3.264t3.468-1.173q2.142 0 3.4 1.037 1.275 1.054 1.275 2.873 0 1.173-.612 2.108-.595.935-1.921 1.785l-2.091 1.326q-.595.39-.646.663h5.32zm10.659-12.121v7.157l1.768-.034v2.397l-1.785-.051v2.669h-2.958v-2.669l-5.593.051v-2.754l5.474-6.766zm-6.171 7.157h3.196v-3.842h-.051z\"/><g id=\"time-late-evening__Moon\"><path id=\"time-late-evening__Moon_2\" fill=\"url(#time-late-evening__paint0_linear_1837_4739)\" stroke=\"#72b9d5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M61.253 38.587c-3.315 14.614 9.42 28.515 24.068 27.44C82.652 74.963 74.298 81.5 64.368 81.5 52.285 81.5 42.5 71.835 42.5 59.93c0-10.863 8.147-19.85 18.753-21.343\"/><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"rotate\" values=\"-6 63.9 60.0;6 63.9 60.0;-6 63.9 60.0\"/></g></g></g><defs><linearGradient id=\"time-late-evening__paint0_linear_1837_4739\" x1=\"64\" x2=\"64\" y1=\"38\" y2=\"82\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#86c3db\"/><stop offset=\"1\" stop-color=\"#72b9d5\"/></linearGradient><clipPath id=\"time-late-evening__clip0_1837_4739\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "time-late-night": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"time-late-night__time-late-night\" clip-path=\"url(#time-late-night__clip0_1837_4751)\"><g id=\"time-late-night__Time\"><path id=\"time-late-night__Label\" fill=\"#202939\" d=\"M57.791 96.472q1.224.22 1.904 1.02.68.782.68 1.955 0 1.683-1.275 2.788-1.292 1.088-3.587 1.088-2.397 0-3.706-1.19-1.291-1.19-1.377-3.281h2.907q.102 2.074 2.057 2.074.867 0 1.36-.425.51-.425.51-1.156 0-.748-.527-1.139-.527-.39-1.496-.391h-.85v-2.108h.901q.799 0 1.224-.357.442-.357.442-1.02t-.442-1.02q-.425-.375-1.224-.374-.782 0-1.19.391-.407.39-.476 1.275h-2.822q.17-3.995 4.59-3.995 2.091 0 3.264.918t1.173 2.346q0 .952-.544 1.649-.527.697-1.496.952m9.13 2.975h-4.846v-2.346h4.845zm7.484-4.811q1.938 0 3.128 1.139 1.207 1.155 1.207 3.06 0 1.989-1.36 3.247-1.36 1.24-3.57 1.241-2.227 0-3.638-1.36-1.683-1.598-1.683-4.879 0-3.094 1.343-4.777 1.36-1.7 3.927-1.7 1.785 0 2.958.816 1.19.8 1.598 2.278l-2.941.17q-.374-.969-1.632-.969-1.054 0-1.598.714-.527.698-.646 2.295 1.02-1.275 2.907-1.275m-2.244 5.576q.613.663 1.564.663t1.462-.578q.51-.595.51-1.411 0-.867-.561-1.411t-1.445-.544-1.428.544q-.544.527-.595 1.445.05.764.493 1.292\"/><g id=\"time-late-night__Moon\"><path id=\"time-late-night__Moon_2\" fill=\"url(#time-late-night__paint0_linear_1837_4751)\" stroke=\"#72b9d5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M61.253 38.587c-3.315 14.614 9.42 28.515 24.068 27.44C82.652 74.963 74.298 81.5 64.368 81.5 52.285 81.5 42.5 71.835 42.5 59.93c0-10.863 8.147-19.85 18.753-21.343\"/><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"rotate\" values=\"-6 63.9 60.0;6 63.9 60.0;-6 63.9 60.0\"/></g><g id=\"time-late-night__Sleepy\"><path id=\"time-late-night__Z\" fill=\"#202939\" d=\"m73.114 37.95-5.012 5.81h5.166V46h-8.54v-2.1l4.914-5.628h-4.578v-2.24h8.05z\"><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"1.5s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;4 -8\"/><animate attributeName=\"opacity\" begin=\"0s\" dur=\"1.5s\" keyTimes=\"0;0.1;0.6;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path><path id=\"time-late-night__Z_2\" fill=\"#202939\" d=\"m82.114 49.95-5.012 5.81h5.166V58h-8.54v-2.1l4.914-5.628h-4.578v-2.24h8.05z\"><animateTransform attributeName=\"transform\" begin=\"-0.75s\" calcMode=\"spline\" dur=\"1.5s\" keySplines=\".42 0 1 1\" repeatCount=\"indefinite\" type=\"translate\" values=\"0 0;4 -8\"/><animate attributeName=\"opacity\" begin=\"-0.75s\" dur=\"1.5s\" keyTimes=\"0;0.1;0.6;1\" repeatCount=\"indefinite\" values=\"0;1;1;0\"/></path></g></g></g><defs><linearGradient id=\"time-late-night__paint0_linear_1837_4751\" x1=\"64\" x2=\"64\" y1=\"38\" y2=\"82\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#86c3db\"/><stop offset=\"1\" stop-color=\"#72b9d5\"/></linearGradient><clipPath id=\"time-late-night__clip0_1837_4751\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>", "umbrella": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 128 128\"><g id=\"umbrella__umbrella\" clip-path=\"url(#umbrella__clip0_1843_11480)\"><g id=\"umbrella__Umbrella\"><path id=\"umbrella__Umbrella Stick\" stroke=\"#71717a\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"3\" d=\"M55 91.561C55 94.139 56.365 97 59.5 97s4.5-2.86 4.5-5.439V32\"/><g id=\"umbrella__Umbrella Top\"><path id=\"umbrella__Vector\" fill=\"url(#umbrella__paint0_linear_1843_11480)\" stroke=\"#f1f5f9\" d=\"M64.384 32.919a44.43 44.43 0 0 1 7.042 7.001c3.677 4.615 6.994 10.913 5.957 17.908-.184.079-.369.16-.54.236-.266.117-.516.221-.762.297-.488.151-.912.179-1.326-.005-7.165-3.2-14.436-3.159-21.51 0-.414.184-.84.157-1.326.005a7 7 0 0 1-.762-.298c-.172-.076-.357-.159-.541-.238-1.036-6.994 2.28-13.293 5.958-17.907a44.4 44.4 0 0 1 7.042-7q.227-.177.383-.294.157.117.385.295Z\"/><path id=\"umbrella__Vector_2\" fill=\"url(#umbrella__paint1_linear_1843_11480)\" stroke=\"#dc2626\" d=\"M62.513 32.523a45.411 45.411 0 0 0-6.72 6.771c-3.651 4.581-7.085 10.946-6.242 18.116-6.397-2.347-12.736-2.614-19.149.137-1.026.44-2.032-.329-1.886-1.31 1.91-12.893 16.19-23.17 33.997-23.714Zm2.973 0c17.807.545 32.087 10.82 33.998 23.713.146.982-.86 1.751-1.886 1.31-6.358-2.727-12.803-2.435-19.15-.128.845-7.172-2.588-13.54-6.239-18.121a45.4 45.4 0 0 0-6.723-6.774Z\"/></g><animateTransform attributeName=\"transform\" begin=\"0s\" calcMode=\"spline\" dur=\"3s\" keySplines=\".42 0 .58 1; .42 0 .58 1\" repeatCount=\"indefinite\" type=\"rotate\" values=\"-6 64.0 64.5;6 64.0 64.5;-6 64.0 64.5\"/></g></g><defs><linearGradient id=\"umbrella__paint0_linear_1843_11480\" x1=\"64.079\" x2=\"64.079\" y1=\"32\" y2=\"59\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#fff\"/><stop offset=\"1\" stop-color=\"#f1f5f9\"/></linearGradient><linearGradient id=\"umbrella__paint1_linear_1843_11480\" x1=\"64\" x2=\"64\" y1=\"32\" y2=\"59\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#ef4444\"/><stop offset=\"1\" stop-color=\"#dc2626\"/></linearGradient><clipPath id=\"umbrella__clip0_1843_11480\"><rect width=\"128\" height=\"128\" fill=\"#fff\"/></clipPath></defs></svg>"};
+let svgInstanceId = 0;
+
+const state = {
+  busy: false,
+  current: null,
+  unit: readStorage(UNIT_KEY, "celsius") === "fahrenheit" ? "fahrenheit" : "celsius",
+  recent: [],
+  effectsEnabled: readStorage(EFFECTS_KEY,
+    !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) !== false,
+};
+
+function weatherIconName(code, isDay = true, wind = 0) {
+  const mood = weatherMood(code);
+  if (mood === "rain" && wind >= 55) return "umbrella-wind-alt";
+  if (mood === "rain" && wind >= 35) return "umbrella-wind";
+  if (mood === "clear") return isDay ? "sun-day" : "moon";
+  if ([1, 2].includes(code)) return isDay ? "claud-sun-day" : "cloud-night";
+  if (mood === "clouds") return "claudy";
+  if (mood === "rain") return isDay && [80, 81].includes(code) ? "rain-sun-day" : "rain";
+  if (mood === "snow") return "snow";
+  if (mood === "storm") return "thunderstorms";
+  return mood === "fog" ? "fog" : "unknown";
+}
+
+function windIconName(kmh) {
+  if (!Number.isFinite(kmh)) return "wind";
+  const knots = Math.round(kmh / 1.852);
+  if (knots >= 64) return "wind-beaufort-12";
+  return knots >= 11 && knots <= 16 ? "wind-beaufort-4" : "wind";
+}
+
+function renderSvg(container, name) {
+  const svg = new DOMParser().parseFromString(SVG_ICONS[name] || SVG_ICONS.unknown, "image/svg+xml").documentElement;
+  const prefix = "weather-svg-" + (++svgInstanceId) + "-";
+  const nodes = [svg, ...svg.querySelectorAll("*")];
+  const ids = new Map();
+  nodes.forEach((node) => {
+    if (node.hasAttribute("id")) ids.set(node.getAttribute("id"), prefix + ids.size);
+  });
+  nodes.forEach((node) => {
+    [...node.attributes].forEach((attribute) => {
+      let value = attribute.value.replace(/url\(#([^)]*)\)/g, (match, id) => ids.has(id) ? "url(#" + ids.get(id) + ")" : match);
+      if (attribute.name === "id") value = ids.get(value);
+      if (attribute.localName === "href" && value.startsWith("#") && ids.has(value.slice(1))) value = "#" + ids.get(value.slice(1));
+      node.setAttribute(attribute.name, value);
+    });
+  });
+  svg.classList.add("weather-svg");
+  if (name.startsWith("wind")) svg.classList.add("wind-svg");
+  svg.setAttribute("data-icon", name);
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  container.replaceChildren(svg);
+}
+
+function syncSvgMotion() {
+  document.querySelectorAll("svg.weather-svg").forEach((svg) => {
+    if (typeof svg.pauseAnimations !== "function") return;
+    if (state.effectsEnabled && svg.getAttribute("data-static") !== "true") svg.unpauseAnimations();
+    else {
+      if (svg.getCurrentTime() < .05) svg.setCurrentTime(1);
+      svg.pauseAnimations();
+    }
+  });
+}
+
+// Local time and weekly summary
+function localClock(data, instant = new Date()) {
+  try {
+    if (typeof data.timezone === "string") {
+      const parts = new Intl.DateTimeFormat("en-GB", { timeZone: data.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(instant);
+      return { hour: Number(parts.find((x) => x.type === "hour").value), minute: Number(parts.find((x) => x.type === "minute").value) };
+    }
+  } catch {                                                                                       }
+  const time = data.current.time.split("T")[1];
+  return { hour: Number(time.slice(0, 2)), minute: Number(time.slice(3, 5)) };
+}
+
+function timeIcon(hour) {
+  if (hour < 6) return { icon: "time-late-night", label: "نیمه‌شب" };
+  if (hour < 9) return { icon: "time-morning", label: "صبح" };
+  if (hour < 12) return { icon: "time-late-morning", label: "پیش از ظهر" };
+  if (hour < 15) return { icon: "sun-day", label: "ظهر" };
+  if (hour < 18) return { icon: "time-late-afternoon", label: "بعدازظهر" };
+  if (hour < 21) return { icon: "time-evening", label: "عصر" };
+  return { icon: "time-late-evening", label: "شب" };
+}
+
+function renderTimeBadge() {
+  if (!state.current) return;
+  const clock = localClock(state.current.data);
+  const info = timeIcon(clock.hour);
+  if (elements.timeBadge.getAttribute("data-time-icon") !== info.icon) {
+    renderSvg(elements.timeBadge, info.icon);
+    elements.timeBadge.setAttribute("data-time-icon", info.icon);
+    syncSvgMotion();
+  }
+  const time = String(clock.hour).padStart(2, "0") + ":" + String(clock.minute).padStart(2, "0");
+  const label = info.label + " · ساعت " + time.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[digit]) + " به وقت " + state.current.city.name;
+  elements.timeBadge.title = label;
+  elements.timeBadge.setAttribute("aria-label", label);
+}
+
+function weeklyExtremes(daily) {
+  const highs = daily.temperature_2m_max.slice(0, 7);
+  const lows = daily.temperature_2m_min.slice(0, 7);
+  const validHigh = highs.filter(Number.isFinite);
+  const validLow = lows.filter(Number.isFinite);
+  return { warm: validHigh.length ? highs.indexOf(Math.max(...validHigh)) : -1,
+    cold: validLow.length ? lows.lastIndexOf(Math.min(...validLow)) : -1 };
+}
+
+function weeklyMean(data, field) {
+  const hourly = data.hourly;
+  if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly[field])) return null;
+  const dates = data.daily.time.slice(0, 7);
+  const counts = new Map(dates.map((date) => [date, 0]));
+  const values = [];
+  let invalid = false;
+  hourly.time.forEach((time, index) => {
+    if (typeof time !== "string" || !counts.has(time.slice(0, 10))) return;
+    const value = hourly[field][index];
+    if (!Number.isFinite(value)) invalid = true;
+    else { values.push(value); counts.set(time.slice(0, 10), counts.get(time.slice(0, 10)) + 1); }
+  });
+  if (invalid || [...counts.values()].some((count) => count < 23 || count > 25)) return null;
+  return values.reduce((total, value) => total + value, 0) / values.length;
+}
+
+function weekdayLabel(date) {
+  return forecastDate(date).toLocaleDateString("fa-IR", { weekday: "long", timeZone: "UTC" });
+}
+
+function weatherRecommendations(data) {
+  const d = data.daily;
+  const days = d.time.slice(0, 7).map((date, index) => ({ index, name: weekdayLabel(date), code: d.weather_code[index], probability: d.precipitation_probability_max[index], low: d.temperature_2m_min[index], uv: d.uv_index_max?.[index] }));
+  const tips = [];
+  const snowCodes = [71, 73, 75, 77, 85, 86];
+  const rainy = days.filter((day) => !snowCodes.includes(day.code) && Number.isFinite(day.probability) && day.probability >= 60).sort((a, b) => b.probability - a.probability)[0];
+  if (rainy) tips.push({ icon: "umbrella", text: rainy.name + " احتمال بارش بالاست؛ اگه بیرون می‌ری، چترت یادت نره." });
+  const sunny = days.filter((day) => Number.isFinite(day.uv) && day.uv >= 3).sort((a, b) => b.uv - a.uv)[0];
+  if (sunny) tips.push({ text: sunny.name + " شاخص UV به " + formatNumber(sunny.uv, 1) + " می‌رسه؛ اگه حوالی ظهر بیرون می‌ری، ضدآفتاب و سایه رو یادت نره." });
+  const snowy = days.filter((day) => snowCodes.includes(day.code)).sort((a, b) => (a.low ?? Infinity) - (b.low ?? Infinity))[0];
+  if (snowy) tips.push({ text: snowy.name + " احتمال هوای برفی داریم؛ شال و کلاهت رو برای بیرون رفتن بردار." });
+  else {
+    const cold = days.filter((day) => Number.isFinite(day.low) && day.low <= 5).sort((a, b) => a.low - b.low)[0];
+    if (cold) tips.push({ text: cold.name + " کمینهٔ دما " + formatTemperature(cold.low) + " پیش‌بینی شده؛ برای ساعت‌های سرد، لباس گرمت یادت نره." });
+  }
+  return tips.length ? tips : [{ text: "قبل از بیرون رفتن، یک نگاه دوباره به پیش‌بینی همون روز بنداز." }];
+}
+
+function renderWeeklyInsights() {
+  const data = state.current.data;
+  const meanTemperature = weeklyMean(data, "temperature_2m");
+  const meanHumidity = weeklyMean(data, "relative_humidity_2m");
+  elements.meanTemperature.textContent = formatTemperature(meanTemperature);
+  elements.meanHumidity.textContent = Number.isFinite(meanHumidity) ? formatNumber(meanHumidity) + "٪" : "—";
+  elements.meanTemperature.title = Number.isFinite(meanTemperature) ? "میانگین پیش‌بینی ساعتی هفت روز" : "دادهٔ ساعتی کافی موجود نیست";
+  elements.meanHumidity.title = Number.isFinite(meanHumidity) ? "میانگین پیش‌بینی ساعتی هفت روز" : "دادهٔ ساعتی کافی موجود نیست";
+  elements.tips.replaceChildren();
+  weatherRecommendations(data).forEach((tip) => {
+    const item = makeElement("li", "weather-tip" + (tip.icon ? " has-icon" : ""));
+    if (tip.icon) {
+      const icon = makeElement("span", "tip-icon");
+      icon.setAttribute("aria-hidden", "true");
+      renderSvg(icon, tip.icon);
+      icon.querySelector("svg").setAttribute("data-static", "true");
+      item.append(icon);
+    }
+    item.append(makeElement("p", "", tip.text));
+    elements.tips.append(item);
+  });
+  elements.insights.hidden = false;
+}
+
+function resetSearch() {
+  if (state.busy) return;
+  clearWeather();
+  state.recent = [];
+  try { localStorage.removeItem(RECENT_KEY); } catch {                                                                   }
+  renderRecentCities();
+  elements.results.replaceChildren();
+  elements.resultsSection.hidden = true;
+  elements.input.value = "";
+  elements.input.setAttribute("aria-invalid", "false");
+  setPageView("search");
+  showMessage("نام شهر جدید رو وارد کن.");
+  elements.input.focus();
+  document.defaultView?.scrollTo({ top: 0, behavior: state.effectsEnabled ? "smooth" : "auto" });
+}
+
+// Page state and effects
+function setPageView(view) {
+  elements.sky.setAttribute("data-view", view);
+}
+
+function weatherMood(code) {
+  if ([95, 96, 99].includes(code)) return "storm";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "snow";
+  if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "rain";
+  if ([45, 48].includes(code)) return "fog";
+  if ([1, 2, 3].includes(code)) return "clouds";
+  return code === 0 ? "clear" : "cosmic";
+}
+
+function initializeAtmosphere() {
+  for (let index = 0; index < 36; index += 1) {
+    elements.rainLayer.append(makeElement("span", "raindrop"));
+    if (index < 24) elements.snowLayer.append(makeElement("span", "snowflake"));
+  }
+  renderEffectsPreference();
+  elements.effectsToggle.addEventListener("click", toggleEffects);
+}
+
+function renderAtmosphere(current) {
+  elements.sky.setAttribute("data-weather", current ? weatherMood(current.weather_code) : "cosmic");
+  if (current) elements.sky.setAttribute("data-time", current.is_day === 1 ? "day" : "night");
+
+  const speed = current && Number.isFinite(current.wind_speed_10m) ? current.wind_speed_10m : 0;
+  elements.sky.setAttribute("data-wind", speed >= 35 ? "strong" : speed >= 20 ? "breezy" : "calm");
+}
+
+function toggleEffects() {
+  state.effectsEnabled = !state.effectsEnabled;
+  writeStorage(EFFECTS_KEY, state.effectsEnabled);
+  renderEffectsPreference();
+}
+
+function renderEffectsPreference() {
+  elements.sky.setAttribute("data-effects", state.effectsEnabled ? "on" : "off");
+  elements.effectsToggle.setAttribute("aria-pressed", String(state.effectsEnabled));
+  elements.effectsLabel.textContent = state.effectsEnabled ? "افکت روشن" : "افکت خاموش";
+  syncSvgMotion();
+  elements.effectsToggle.title = state.effectsEnabled ? "خاموش‌کردن افکت‌های متحرک هوا" : "روشن‌کردن افکت‌های متحرک هوا";
+}
+
+// Storage
+function readStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isValidCity(city) {
+  return city && typeof city.name === "string" && city.name.trim().length > 0
+    && Number.isFinite(city.latitude) && Math.abs(city.latitude) <= 90
+    && Number.isFinite(city.longitude) && Math.abs(city.longitude) <= 180;
+}
+
+function cleanCity(city) {
+  return {
+    name: city.name.trim(),
+    admin1: typeof city.admin1 === "string" ? city.admin1 : "استان نامشخص",
+    country: typeof city.country === "string" ? city.country : "کشور نامشخص",
+    latitude: city.latitude,
+    longitude: city.longitude,
+  };
+}
+
+function cacheKey(city) {
+  return CACHE_PREFIX + city.latitude.toFixed(5) + "," + city.longitude.toFixed(5);
+}
+
+function isWeatherNumber(value) {
+  return value === null || Number.isFinite(value);
+}
+
+function isValidWeather(data) {
+  const currentFields = ["temperature_2m", "apparent_temperature", "relative_humidity_2m", "wind_speed_10m", "weather_code"];
+  const dailyFields = ["weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_probability_max"];
+  return Boolean(data && data.current && data.daily
+    && typeof data.current.time === "string"
+    && !Number.isNaN(Date.parse(data.current.time))
+    && [0, 1].includes(data.current.is_day)
+    && currentFields.every((field) => isWeatherNumber(data.current[field]))
+    && Array.isArray(data.daily.time) && data.daily.time.length >= 7
+    && data.daily.time.slice(0, 7).every((date) => typeof date === "string"
+      && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date + "T12:00:00Z")))
+    && dailyFields.every((field) => Array.isArray(data.daily[field])
+      && data.daily[field].length >= 7 && data.daily[field].slice(0, 7).every(isWeatherNumber)));
+}
+
+function readForecastCache(city) {
+  const cached = readStorage(cacheKey(city), null);
+  if (!cached || cached.version !== 2 || !Number.isFinite(cached.receivedAt)
+    || cached.receivedAt <= 0 || cached.receivedAt > Date.now() || !isValidWeather(cached.data)) {
+    return null;
+  }
+  return cached;
+}
+
+function showMessage(text, kind = "info") {
+  elements.message.className = "message message-" + kind;
+  elements.messageText.textContent = text;
+}
+
+function setBusy(busy) {
+  state.busy = busy;
+  elements.form.setAttribute("aria-busy", String(busy));
+  elements.searchButton.disabled = busy;
+  elements.resetButton.disabled = busy;
+  elements.input.disabled = busy;
+  elements.searchButtonText.textContent = busy ? "در حال دریافت…" : "جست‌وجوی شهر";
+  document.querySelectorAll(".recent-button, .city-result").forEach((button) => {
+    button.disabled = busy;
+  });
+}
+
+// API requests
+async function fetchJSON(url) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    if (data.error) throw new Error("API error");
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function findCities(name) {
+  const params = new URLSearchParams({ name, count: "5", language: "fa" });
+  const data = await fetchJSON(SEARCH_URL + "?" + params);
+  if (data.results === undefined) return [];
+  if (!Array.isArray(data.results)) throw new Error("Invalid search response");
+  return data.results.filter(isValidCity).map(cleanCity);
+}
+
+async function fetchForecast(city) {
+  const params = new URLSearchParams({
+    latitude: String(city.latitude),
+    longitude: String(city.longitude),
+    current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max",
+    hourly: "temperature_2m,relative_humidity_2m",
+    timezone: "auto",
+    forecast_days: "7",
+    temperature_unit: "celsius",
+    wind_speed_unit: "kmh",
+  });
+  const data = await fetchJSON(FORECAST_URL + "?" + params);
+  if (!isValidWeather(data)) throw new Error("Invalid forecast response");
+  return data;
+}
+
+function describeWeather(code, isDay = true) {
+  const weather = WEATHER_GROUPS.find((group) => group.codes.includes(code));
+  if (!weather) return { description: "نامشخص", icon: "❔" };
+  return { description: weather.description, icon: code === 0 && !isDay ? "🌙" : weather.icon };
+}
+
+function formatNumber(value, digits = 0) {
+  return Number.isFinite(value)
+    ? new Intl.NumberFormat("fa-IR", { maximumFractionDigits: digits }).format(value)
+    : "—";
+}
+
+function formatTemperature(celsius) {
+  if (!Number.isFinite(celsius)) return "—";
+  const value = state.unit === "fahrenheit" ? celsius * 9 / 5 + 32 : celsius;
+  return formatNumber(value) + (state.unit === "fahrenheit" ? "°F" : "°C");
+}
+
+function forecastDate(date) {
+  return new Date(date + "T12:00:00Z");
+}
+
+function makeElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function renderCityResults(cities) {
+  setPageView("choosing");
+  elements.results.replaceChildren();
+  cities.forEach((city) => {
+    const item = makeElement("li");
+    const button = makeElement("button", "city-result");
+    button.type = "button";
+    const label = makeElement("span");
+    label.append(makeElement("strong", "", city.name), makeElement("small", "", city.admin1 + "، " + city.country));
+    const arrow = makeElement("span", "result-arrow", "‹");
+    arrow.setAttribute("aria-hidden", "true");
+    button.append(label, arrow);
+    button.addEventListener("click", () => loadCity(city));
+    item.append(button);
+    elements.results.append(item);
+  });
+  elements.resultsSection.hidden = false;
+  elements.resultsTitle.focus();
+}
+
+// Weather display
+function renderCurrentWeather() {
+  const { city, data } = state.current;
+  const current = data.current;
+  const isDay = current.is_day === 1;
+  const weather = describeWeather(current.weather_code, isDay);
+  renderAtmosphere(current);
+  elements.city.textContent = city.name;
+  elements.location.textContent = city.admin1 + "، " + city.country;
+  elements.weatherCard.classList.toggle("is-night", !isDay);
+  elements.dayLabel.textContent = isDay ? "روز" : "شب";
+  elements.temperature.textContent = formatTemperature(current.temperature_2m);
+  elements.apparent.textContent = formatTemperature(current.apparent_temperature);
+  elements.humidity.textContent = Number.isFinite(current.relative_humidity_2m) ? formatNumber(current.relative_humidity_2m) + "٪" : "—";
+  elements.wind.textContent = formatNumber(current.wind_speed_10m, 1);
+  renderSvg(elements.icon, weatherIconName(current.weather_code, isDay, current.wind_speed_10m));
+  renderSvg(elements.windSymbol, windIconName(current.wind_speed_10m));
+  elements.description.textContent = weather.description;
+  const parts = current.time.split("T");
+  const date = forecastDate(parts[0]).toLocaleDateString("fa-IR", { day: "numeric", month: "long", timeZone: "UTC" });
+  const time = (parts[1] || "").slice(0, 5).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[digit]);
+  elements.observationTime.textContent = "زمان دادهٔ هوا: " + date + "، ساعت " + time + " به وقت محلی شهر";
+  elements.weatherSection.hidden = false;
+  renderTimeBadge();
+  syncSvgMotion();
+}
+
+function renderForecast() {
+  const { city, data, source } = state.current;
+  const daily = data.daily;
+  elements.forecastCards.replaceChildren();
+  const extremes = weeklyExtremes(daily);
+  elements.forecastLocation.textContent = city.name + "، " + city.country;
+  daily.time.slice(0, 7).forEach((dateString, index) => {
+    const date = forecastDate(dateString);
+    const weekday = date.toLocaleDateString("fa-IR", { weekday: "long", timeZone: "UTC" });
+    const weather = describeWeather(daily.weather_code[index]);
+    const card = makeElement("article", "forecast-card" + (index === 0 ? " is-today" : ""));
+
+    const title = index === 0 && source !== "stale" ? "امروز" : weekday;
+    const flags = makeElement("div", "forecast-flags");
+    if (index === extremes.warm) flags.append(makeElement("span", "forecast-flag flag-warm", "گرم‌ترین"));
+    if (index === extremes.cold) flags.append(makeElement("span", "forecast-flag flag-cold", "سردترین"));
+    card.append(flags, makeElement("h3", "", title));
+    card.append(makeElement("p", "forecast-date", date.toLocaleDateString("fa-IR", { day: "numeric", month: "long", timeZone: "UTC" })));
+    const icon = makeElement("p", "forecast-icon");
+    renderSvg(icon, weatherIconName(daily.weather_code[index], true));
+    icon.setAttribute("aria-hidden", "true");
+    card.append(icon, makeElement("p", "forecast-description", weather.description));
+    const temperatures = makeElement("div", "forecast-temperatures");
+    const high = makeElement("bdi", "temperature-high", formatTemperature(daily.temperature_2m_max[index]));
+    const low = makeElement("bdi", "temperature-low", formatTemperature(daily.temperature_2m_min[index]));
+    high.setAttribute("aria-label", "بیشترین دما " + high.textContent);
+    low.setAttribute("aria-label", "کمترین دما " + low.textContent);
+    high.title = "بیشترین دما";
+    low.title = "کمترین دما";
+    temperatures.append(high, low);
+    const rain = daily.precipitation_probability_max[index];
+    card.append(temperatures, makeElement("p", "forecast-rain", "احتمال بارش: " + (Number.isFinite(rain) ? formatNumber(rain) + "٪" : "نامشخص")));
+    elements.forecastCards.append(card);
+  });
+  elements.forecastSection.hidden = false;
+  renderWeeklyInsights();
+  syncSvgMotion();
+}
+
+function renderCacheInfo() {
+  if (!state.current) return;
+  const { receivedAt, source } = state.current;
+  const minutes = Math.max(0, Math.floor((Date.now() - receivedAt) / 60000));
+  const age = minutes === 0 ? "کمتر از یک دقیقه پیش" : formatNumber(minutes) + " دقیقه پیش";
+  const prefix = source === "stale" ? "دادهٔ قدیمی از حافظهٔ موقت" : source === "cache" ? "از حافظهٔ موقت" : "دریافت از سرویس";
+  elements.cacheInfo.textContent = prefix + " · دریافت‌شده " + age;
+  elements.cacheInfo.classList.toggle("is-stale", source === "stale");
+}
+
+function updateUnit(unit) {
+  state.unit = unit;
+  const stored = writeStorage(UNIT_KEY, unit);
+  renderUnitButtons();
+  if (state.current) {
+    renderCurrentWeather();
+    renderForecast();
+  }
+  if (!stored) showMessage("واحد دما تغییر کرد، اما مرورگر اجازهٔ ذخیرهٔ این انتخاب را نمی‌دهد.", "warning");
+}
+
+function renderUnitButtons() {
+  elements.unitButtons.forEach((button) => {
+    const selected = button.dataset.unit === state.unit;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+}
+
+function restoreRecentCities() {
+  const saved = readStorage(RECENT_KEY, []);
+  const seen = new Set();
+  state.recent = Array.isArray(saved) ? saved.filter(isValidCity).map(cleanCity).filter((city) => {
+    const key = cacheKey(city);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 5) : [];
+  renderRecentCities();
+}
+
+function renderRecentCities() {
+  elements.recentCities.replaceChildren();
+  state.recent.forEach((city) => {
+    const button = makeElement("button", "recent-button", city.name);
+    button.type = "button";
+    button.title = city.name + "، " + city.admin1 + "، " + city.country;
+    button.setAttribute("aria-label", "هوای " + button.title);
+    button.disabled = state.busy;
+    button.addEventListener("click", () => loadCity(city));
+    elements.recentCities.append(button);
+  });
+  elements.recentSection.hidden = state.recent.length === 0;
+}
+
+function rememberCity(city) {
+  state.recent = [city, ...state.recent.filter((item) => cacheKey(item) !== cacheKey(city))].slice(0, 5);
+  const stored = writeStorage(RECENT_KEY, state.recent);
+  renderRecentCities();
+  return stored;
+}
+
+function clearWeather() {
+  state.current = null;
+  elements.weatherSection.hidden = true;
+  elements.forecastSection.hidden = true;
+  elements.insights.hidden = true;
+  elements.timeBadge.replaceChildren();
+  elements.timeBadge.removeAttribute("data-time-icon");
+  renderAtmosphere(null);
+}
+
+function displayWeather(city, cached, source) {
+  setPageView("weather");
+  state.current = { city, data: cached.data, receivedAt: cached.receivedAt, source };
+  elements.input.value = city.name;
+  renderCurrentWeather();
+  renderForecast();
+  renderCacheInfo();
+  elements.city.focus({ preventScroll: true });
+  document.defaultView?.scrollTo({ top: 0, behavior: state.effectsEnabled ? "smooth" : "auto" });
+}
+
+// Search and events
+async function loadCity(city) {
+  if (state.busy || !isValidCity(city)) return;
+  setBusy(true);
+  setPageView("choosing");
+  elements.resultsSection.hidden = true;
+  clearWeather();
+  const cached = readForecastCache(city);
+  try {
+    if (cached && Date.now() - cached.receivedAt < CACHE_LIFETIME) {
+      displayWeather(city, cached, "cache");
+      const recentStored = rememberCity(city);
+      showMessage(recentStored ? "هوای " + city.name + " از حافظهٔ موقت نمایش داده شد." : "هوا نمایش داده شد؛ ذخیرهٔ شهرهای اخیر در این مرورگر ممکن نیست.", recentStored ? "success" : "warning");
+      return;
+    }
+    showMessage("در حال دریافت وضعیت هوای " + city.name + "…");
+    const data = await fetchForecast(city);
+    const entry = { version: 2, receivedAt: Date.now(), data };
+    const cachedSuccessfully = writeStorage(cacheKey(city), entry);
+    displayWeather(city, entry, "network");
+    const recentStored = rememberCity(city);
+    showMessage(cachedSuccessfully && recentStored ? "وضعیت هوای " + city.name + " به‌روز شد." : "هوا دریافت شد؛ ذخیره‌سازی در مرورگر ممکن نیست و کش یا شهرهای اخیر پس از بستن صفحه باقی نمی‌ماند.", cachedSuccessfully && recentStored ? "success" : "warning");
+  } catch (error) {
+    if (cached) {
+      displayWeather(city, cached, "stale");
+      rememberCity(city);
+      showMessage("ارتباط با سرویس برقرار نشد. دادهٔ قدیمی همین شهر از حافظهٔ موقت نمایش داده شده و ممکن است با هوای فعلی متفاوت باشد.", "warning");
+    } else {
+      showMessage(error.name === "AbortError" ? "زمان دریافت پاسخ تمام شد. اتصال اینترنت را بررسی کن و دوباره جست‌وجو کن." : "دریافت وضعیت هوا ممکن نشد. اتصال اینترنت یا دسترسی به سرویس را بررسی کن و دوباره تلاش کن.", "error");
+    }
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleSearch(event) {
+  event.preventDefault();
+  if (state.busy) return;
+  const name = elements.input.value.trim();
+  elements.input.setAttribute("aria-invalid", "false");
+  if (!name) {
+    showMessage("لطفاً نام شهر را وارد کن.", "error");
+    elements.input.setAttribute("aria-invalid", "true");
+    elements.input.focus();
+    return;
+  }
+  setBusy(true);
+  setPageView("choosing");
+  clearWeather();
+  elements.resultsSection.hidden = true;
+  showMessage("در حال جست‌وجوی شهر…");
+  let singleCity = null;
+  try {
+    const cities = await findCities(name);
+    if (cities.length === 0) {
+      showMessage("شهری با این نام پیدا نشد. نام شهر را بررسی کن یا املای انگلیسی آن را امتحان کن.", "error");
+    } else if (cities.length === 1) {
+      singleCity = cities[0];
+    } else {
+      renderCityResults(cities);
+      showMessage("چند شهر پیدا شد؛ شهر مورد نظرت را انتخاب کن.");
+    }
+  } catch (error) {
+    showMessage(error.name === "AbortError" ? "زمان جست‌وجوی شهر تمام شد. دوباره تلاش کن." : "جست‌وجوی شهر ممکن نشد. اتصال اینترنت را بررسی کن؛ اگر شهر را قبلاً دیده‌ای، می‌توانی از دکمهٔ شهرهای اخیر استفاده کنی.", "error");
+  } finally {
+    setBusy(false);
+  }
+  if (singleCity) await loadCity(singleCity);
+}
+
+function initialize() {
+  renderSvg(document.getElementById("summary-temperature-icon"), "thermometer");
+  renderSvg(elements.temperatureSymbol, "thermometer");
+  renderSvg(elements.humiditySymbol, "droplet");
+  initializeAtmosphere();
+  renderUnitButtons();
+  restoreRecentCities();
+  elements.form.addEventListener("submit", handleSearch);
+  elements.resetButton.addEventListener("click", resetSearch);
+  setInterval(renderTimeBadge, 60000);
+  elements.unitButtons.forEach((button) => {
+    button.addEventListener("click", () => updateUnit(button.dataset.unit));
+  });
+}
+
+initialize();

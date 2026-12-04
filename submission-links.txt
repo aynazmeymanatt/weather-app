@@ -1,0 +1,5 @@
+Repository:
+https://github.com/aynazmeymanatt/weather-app
+
+Website:
+https://aynazmeymanatt.github.io/weather-app/
