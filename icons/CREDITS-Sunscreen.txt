@@ -1,0 +1,5 @@
+Summer Sun Block by Sana Khan, supplied through SVG Repo.
+License: Creative Commons Attribution (CC BY).
+License information: https://www.svgrepo.com/page/licensing/#CC%20Attribution
+Asset reference: https://icosvg.com/icon/summer-sun-block
+Modifications: removed fixed dimensions and converted class fills into equivalent SVG fill attributes.
